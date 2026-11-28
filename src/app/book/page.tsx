@@ -97,7 +97,7 @@ function BookingContent() {
 
     const token = localStorage.getItem("token");
     if (!token) {
-      setErrorMsg("Please log in to confirm your booking. You can use the One-Click Demo Login below.");
+      setErrorMsg("Please log in to confirm your booking.");
       setLoading(false);
       return;
     }
@@ -184,12 +184,12 @@ function BookingContent() {
               <AlertCircle className="h-5 w-5 text-primary shrink-0" />
               <span>You are booking as a guest. Log in to save to your dashboard account:</span>
             </div>
-            <button
-              onClick={loginDemoClient}
+            <Link
+              href="/auth/login"
               className="bg-primary hover:bg-primary-dark text-white text-xs font-semibold px-3 py-1.5 rounded-lg shrink-0 flex items-center gap-1.5 shadow-sm"
             >
-              <UserCheck className="h-3.5 w-3.5 text-gold" /> One-Click Client Login
-            </button>
+              <UserCheck className="h-3.5 w-3.5 text-gold" /> Sign In
+            </Link>
           </div>
         )}
 

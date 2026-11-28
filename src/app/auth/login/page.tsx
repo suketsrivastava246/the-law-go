@@ -75,39 +75,6 @@ export default function LoginPage() {
           <p className="text-gray-600 mt-2">Log in to your THE LAW GO account</p>
         </div>
 
-        {/* Demo Fast Login Pills */}
-        <div className="mb-6 bg-blue-50/80 border border-blue-200 rounded-xl p-4">
-          <p className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
-            <UserCheck className="h-4 w-4 text-primary" /> Instant Demo Access (One-Click)
-          </p>
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => loginAs("john@example.com", "password123")}
-              className="px-2.5 py-2 text-xs font-semibold bg-white text-primary border border-blue-200 rounded-lg hover:bg-blue-100/60 transition shadow-sm flex flex-col items-center text-center"
-            >
-              <UserCheck className="h-4 w-4 mb-1 text-primary" />
-              <span>Client (John)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => loginAs("sarah.jenkins@thelawgo.com", "password123")}
-              className="px-2.5 py-2 text-xs font-semibold bg-white text-primary border border-blue-200 rounded-lg hover:bg-blue-100/60 transition shadow-sm flex flex-col items-center text-center"
-            >
-              <Briefcase className="h-4 w-4 mb-1 text-primary" />
-              <span>Lawyer (Sarah)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => loginAs("admin@thelawgo.com", "admin123")}
-              className="px-2.5 py-2 text-xs font-semibold bg-white text-primary border border-blue-200 rounded-lg hover:bg-blue-100/60 transition shadow-sm flex flex-col items-center text-center"
-            >
-              <Shield className="h-4 w-4 mb-1 text-primary" />
-              <span>Admin</span>
-            </button>
-          </div>
-        </div>
-
         <div className="card p-8">
           {error && (
             <div className="bg-red-50 border border-red-200 text-red-600 p-3 rounded-lg text-sm mb-4">

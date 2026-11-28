@@ -203,13 +203,7 @@ export default function UserDashboard() {
             Please log in with your client or attorney account to review scheduled consultations and confidential communications.
           </p>
           <div className="space-y-3">
-            <button
-              onClick={loginDemoClient}
-              className="btn-primary w-full flex items-center justify-center gap-2 py-3 text-sm font-semibold shadow-md"
-            >
-              <UserCheck className="h-4 w-4 text-gold" /> One-Click Login as John Doe (Client)
-            </button>
-            <Link href="/auth/login" className="btn-outline w-full block py-2.5 text-sm font-semibold">
+            <Link href="/auth/login" className="btn-primary w-full block py-2.5 text-sm font-semibold text-center">
               Enter Email & Password
             </Link>
           </div>

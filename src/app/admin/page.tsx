@@ -430,10 +430,7 @@ export default function AdminPortal() {
             This section is protected and requires System Administrator privileges.
           </p>
           <div className="space-y-3">
-            <button onClick={loginAsAdmin} className="btn-primary w-full flex items-center justify-center gap-2 py-3 text-sm font-semibold">
-              <Shield className="h-4 w-4 text-gold" /> One-Click Sign In as Admin
-            </button>
-            <Link href="/auth/login" className="btn-outline w-full block py-2.5 text-sm font-semibold">
+            <Link href="/auth/login" className="btn-primary w-full block py-2.5 text-sm font-semibold text-center">
               Enter Administrator Credentials
             </Link>
           </div>
