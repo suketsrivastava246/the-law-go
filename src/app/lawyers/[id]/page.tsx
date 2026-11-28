@@ -217,7 +217,7 @@ export default function LawyerProfilePage({ params }: { params: Promise<{ id: st
                   Verified Consultation Rate
                 </span>
                 <div className="flex items-baseline gap-1">
-                  <p className="text-3xl font-bold text-slate-900">${lawyer.fee_per_hour}</p>
+                  <p className="text-3xl font-bold text-slate-900">₹{lawyer.fee_per_hour}</p>
                   <span className="text-gray-500 text-sm font-medium">/ 60-min session</span>
                 </div>
               </div>

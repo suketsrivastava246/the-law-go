@@ -366,7 +366,7 @@ export default function UserDashboard() {
                   </h2>
                   <div className="flex flex-wrap items-center gap-4 text-xs text-blue-100 pt-1">
                     <span className="flex items-center gap-1.5 font-bold text-gold text-sm">
-                      <DollarSign className="h-4 w-4" /> ${editFormData.fee_per_hour} / hour
+                      ₹{editFormData.fee_per_hour} / hour
                     </span>
                     <span>•</span>
                     <span className="flex items-center gap-1">
@@ -574,10 +574,10 @@ export default function UserDashboard() {
                 {/* Fee Per Hour */}
                 <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
                   <label className="block text-xs font-bold text-amber-900 uppercase tracking-wider mb-1">
-                    Consultation Fee ($ / Hour)
+                    Consultation Fee (₹ / Hour)
                   </label>
                   <div className="relative">
-                    <span className="absolute left-3 top-2.5 font-bold text-gray-500">$</span>
+                    <span className="absolute left-3 top-2.5 font-bold text-gray-500">₹</span>
                     <input 
                       type="number" 
                       min="50"

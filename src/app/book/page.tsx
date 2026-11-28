@@ -233,7 +233,7 @@ function BookingContent() {
                     <option value="">Any available certified attorney</option>
                     {lawyers.map((l) => (
                       <option key={l.id} value={l.id.toString()}>
-                        {l.user?.full_name} — {l.specialization} (${l.fee_per_hour}/hr)
+                        {l.user?.full_name} — {l.specialization} (₹{l.fee_per_hour}/hr)
                       </option>
                     ))}
                   </select>
@@ -242,7 +242,7 @@ function BookingContent() {
                       <div className="font-bold text-primary">{selectedLawyerObj.user?.full_name}</div>
                       <div>• {selectedLawyerObj.experience_years} yrs exp</div>
                       <div>• Bar #{selectedLawyerObj.bar_number}</div>
-                      <div>• ${selectedLawyerObj.fee_per_hour}/hr</div>
+                      <div>• ₹{selectedLawyerObj.fee_per_hour}/hr</div>
                     </div>
                   )}
                 </div>
@@ -373,7 +373,7 @@ function BookingContent() {
                   <div className="flex justify-between pt-1">
                     <span className="text-gray-700 font-bold">Estimated Consultation Fee</span>
                     <span className="font-bold text-primary text-lg">
-                      ${selectedLawyerObj ? selectedLawyerObj.fee_per_hour : "150.00"}
+                      ₹{selectedLawyerObj ? selectedLawyerObj.fee_per_hour : "1500"}
                     </span>
                   </div>
                 </div>

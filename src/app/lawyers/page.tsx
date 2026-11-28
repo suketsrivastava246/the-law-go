@@ -160,9 +160,9 @@ export default function LawyerDirectory() {
                   className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-primary focus:border-primary"
                 >
                   <option value="All">Any Hourly Rate</option>
-                  <option value="under150">Under $150 / hr</option>
-                  <option value="150-200">$150 - $200 / hr</option>
-                  <option value="200+">$200+ / hr</option>
+                  <option value="under150">Under ₹150 / hr</option>
+                  <option value="150-200">₹150 - ₹200 / hr</option>
+                  <option value="200+">₹200+ / hr</option>
                 </select>
               </div>
 
@@ -269,7 +269,7 @@ export default function LawyerDirectory() {
                       <div className="flex items-center justify-between mt-2 pt-2">
                         <div>
                           <span className="text-[10px] text-gray-400 uppercase font-semibold">Consultation</span>
-                          <p className="text-base font-bold text-slate-900">${lawyer.fee_per_hour}<span className="text-xs font-normal text-gray-500">/hr</span></p>
+                          <p className="text-base font-bold text-slate-900">₹{lawyer.fee_per_hour}<span className="text-xs font-normal text-gray-500">/hr</span></p>
                         </div>
                         <div className="flex gap-2">
                           <Link

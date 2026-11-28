@@ -580,7 +580,7 @@ export default function AdminPortal() {
                             </td>
                             <td className="py-4 px-4"><span className="font-medium text-slate-800">{lawyer.specialization}</span><p className="text-xs text-gray-400">{lawyer.location || "Remote"}</p></td>
                             <td className="py-4 px-4 font-mono text-xs font-semibold text-slate-700">{lawyer.bar_number}</td>
-                            <td className="py-4 px-4"><p className="font-semibold text-slate-800">{lawyer.experience_years} years</p><p className="text-xs text-primary font-bold">${lawyer.fee_per_hour}/hr</p></td>
+                            <td className="py-4 px-4"><p className="font-semibold text-slate-800">{lawyer.experience_years} years</p><p className="text-xs text-primary font-bold">₹{lawyer.fee_per_hour}/hr</p></td>
                             <td className="py-4 px-4">
                               {lawyer.is_verified ? (
                                 <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase bg-green-100 text-green-800 px-2 py-0.5 rounded-full"><Check className="h-3 w-3" /> Verified</span>
@@ -1124,7 +1124,7 @@ export default function AdminPortal() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">Consultation Fee ($/hr)</label>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">Consultation Fee (₹/hr)</label>
                   <input
                     type="number"
                     min="1"
@@ -1530,7 +1530,7 @@ export default function AdminPortal() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">Fee ($ / hr)</label>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">Fee (₹ / hr)</label>
                   <input
                     type="number"
                     value={editingProfileSocials.fee_per_hour || 0}
