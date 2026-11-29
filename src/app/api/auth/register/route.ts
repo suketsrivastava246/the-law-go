@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db, createToken, User } from "@/lib/dataStore";
+import { db, createToken, User, persistToSupabase } from "@/lib/dataStore";
 
 export async function POST(req: Request) {
   try {
@@ -25,6 +25,7 @@ export async function POST(req: Request) {
     };
 
     db.users.push(newUser);
+    await persistToSupabase("users", newUser);
 
     const token = createToken({ id: newUser.id, email: newUser.email, role: newUser.role });
 

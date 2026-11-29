@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db, User, Lawyer } from "@/lib/dataStore";
+import { db, User, Lawyer, persistToSupabase } from "@/lib/dataStore";
 
 export async function POST(req: Request) {
   try {
@@ -25,6 +25,7 @@ export async function POST(req: Request) {
       is_active: true,
     };
     db.users.push(newUser);
+    await persistToSupabase("users", newUser);
 
     const newLawyer: Lawyer = {
       id: db.lawyers.length + 1,
@@ -45,9 +46,11 @@ export async function POST(req: Request) {
       rating: 5.0,
       reviews_count: 0,
       languages: lawyer_data?.languages || "English",
+      documents: lawyer_data?.documents || [],
       is_verified: false, // Requires admin verification
     };
     db.lawyers.push(newLawyer);
+    await persistToSupabase("lawyers", newLawyer);
 
     return NextResponse.json({
       message: "Lawyer registered successfully. Pending admin verification.",

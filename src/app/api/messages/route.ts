@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db, ChatMessage } from "@/lib/dataStore";
+import { db, ChatMessage, persistToSupabase } from "@/lib/dataStore";
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -51,6 +51,7 @@ export async function POST(req: Request) {
     };
 
     db.messages.push(newMsg);
+    await persistToSupabase("messages", newMsg);
 
     return NextResponse.json(newMsg, { status: 201 });
   } catch (err: any) {

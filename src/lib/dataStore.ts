@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { supabase, isSupabaseConfigured } from "./supabase";
 
 export type Role = "admin" | "lawyer" | "client";
 
@@ -39,6 +40,13 @@ export type Lawyer = {
   reviews_count: number;
   languages: string;
   is_verified: boolean;
+  documents?: {
+    name: string;
+    type: string;
+    size?: string;
+    url?: string;
+    uploaded_at?: string;
+  }[];
   linkedin_url?: string;
   support_email?: string;
   contact_email?: string;
@@ -629,6 +637,41 @@ export const db = {
   siteSettings: g.__thelawgo_settings,
   messages: g.__thelawgo_messages,
 };
+
+// ── Supabase Background Sync Layer ───────────────────────────────────────────
+export async function syncFromSupabase() {
+  if (!isSupabaseConfigured || !supabase) return;
+  try {
+    const [uRes, lRes, aRes, mRes, rRes, sRes, setRes] = await Promise.all([
+      supabase.from("users").select("*"),
+      supabase.from("lawyers").select("*"),
+      supabase.from("appointments").select("*"),
+      supabase.from("messages").select("*"),
+      supabase.from("resources").select("*"),
+      supabase.from("hero_slides").select("*"),
+      supabase.from("site_settings").select("*").single(),
+    ]);
+
+    if (uRes.data && uRes.data.length > 0) db.users = uRes.data;
+    if (lRes.data && lRes.data.length > 0) db.lawyers = lRes.data;
+    if (aRes.data && aRes.data.length > 0) db.appointments = aRes.data;
+    if (mRes.data && mRes.data.length > 0) db.messages = mRes.data;
+    if (rRes.data && rRes.data.length > 0) db.resources = rRes.data;
+    if (sRes.data && sRes.data.length > 0) db.slides = sRes.data;
+    if (setRes.data) db.siteSettings = setRes.data;
+  } catch (err) {
+    console.error("Supabase sync error (falling back to memory):", err);
+  }
+}
+
+export async function persistToSupabase(table: string, payload: any) {
+  if (!isSupabaseConfigured || !supabase) return;
+  try {
+    await supabase.from(table).upsert(payload);
+  } catch (err) {
+    console.error(`Failed to persist to Supabase ${table}:`, err);
+  }
+}
 
 // ── Auth Token Helpers ────────────────────────────────────────────────────────
 const SECRET = "thelawgo_jwt_secret_key_2026";

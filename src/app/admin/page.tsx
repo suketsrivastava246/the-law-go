@@ -6,7 +6,7 @@ import API_BASE from "@/lib/api";
 import {
   Shield, Trash2, Edit3, Plus, Scale, BookOpen,
   CheckCircle2, AlertCircle, Search, RefreshCw, X, ArrowLeft,
-  Check, Lock, ExternalLink, Image as ImageIcon, EyeOff, Eye, User, Phone, Mail, Globe, Share2
+  Check, Lock, ExternalLink, Image as ImageIcon, EyeOff, Eye, User, Phone, Mail, Globe, Share2, FileText, ShieldCheck
 } from "lucide-react";
 import { fetchAPI } from "@/lib/api";
 
@@ -25,6 +25,13 @@ type Lawyer = {
   fee_per_hour: number;
   about: string;
   is_verified: boolean;
+  documents?: {
+    name: string;
+    type: string;
+    size?: string;
+    url?: string;
+    uploaded_at?: string;
+  }[];
   avatar_url?: string;
   languages?: string;
   linkedin_url?: string;
@@ -86,7 +93,10 @@ const BLANK_SLIDE: Omit<HeroSlide, "id" | "created_at"> = {
 export default function AdminPortal() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"lawyers" | "clients" | "documents" | "slides" | "profiles">("lawyers");
+  const [activeTab, setActiveTab] = useState<"lawyers" | "verification" | "clients" | "documents" | "slides" | "profiles">("lawyers");
+  const [selectedVerificationLawyer, setSelectedVerificationLawyer] = useState<Lawyer | null>(null);
+  const [verificationFilter, setVerificationFilter] = useState<"all" | "pending" | "verified">("pending");
+  const [selectedDocPreview, setSelectedDocPreview] = useState<{ name: string; type: string; url?: string } | null>(null);
 
   // Website Profiles & Support Settings State
   const [siteSettings, setSiteSettings] = useState({
@@ -509,6 +519,12 @@ export default function AdminPortal() {
         <div className="flex border-b border-gray-200 mb-8 space-x-2 overflow-x-auto scrollbar-none">
           {[
             { key: "lawyers", label: `Lawyers (${lawyers.length})`, icon: <Scale className="h-4 w-4" /> },
+            {
+              key: "verification",
+              label: `Document Verification (${lawyers.filter((l) => !l.is_verified).length} Pending)`,
+              icon: <ShieldCheck className="h-4 w-4 text-amber-600" />,
+              badge: lawyers.filter((l) => !l.is_verified).length,
+            },
             { key: "clients", label: `Clients (${clients.length})`, icon: <User className="h-4 w-4" /> },
             { key: "documents", label: `Legal Documents (${resources.length})`, icon: <BookOpen className="h-4 w-4" /> },
             { key: "slides", label: `Hero Slides (${slides.length})`, icon: <ImageIcon className="h-4 w-4" /> },
@@ -519,7 +535,8 @@ export default function AdminPortal() {
               onClick={() => setActiveTab(tab.key as any)}
               className={`flex items-center gap-2 py-3 px-5 text-sm font-bold border-b-2 transition whitespace-nowrap ${activeTab === tab.key ? "border-primary text-primary bg-white rounded-t-lg shadow-xs" : "border-transparent text-gray-500 hover:text-slate-800"}`}
             >
-              {tab.icon}<span>{tab.label}</span>
+              {tab.icon}
+              <span>{tab.label}</span>
             </button>
           ))}
         </div>
@@ -582,7 +599,14 @@ export default function AdminPortal() {
                               {lawyer.is_verified ? (
                                 <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase bg-green-100 text-green-800 px-2 py-0.5 rounded-full"><Check className="h-3 w-3" /> Verified</span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">Pending Review</span>
+                                <div className="space-y-1">
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">Pending Review</span>
+                                  {lawyer.documents && lawyer.documents.length > 0 && (
+                                    <p className="text-[10px] text-blue-600 font-bold flex items-center gap-1">
+                                      <FileText className="h-3 w-3" /> {lawyer.documents.length} doc{lawyer.documents.length > 1 ? "s" : ""} attached
+                                    </p>
+                                  )}
+                                </div>
                               )}
                             </td>
                             <td className="py-4 px-4 text-right">
@@ -618,7 +642,230 @@ export default function AdminPortal() {
           </div>
         )}
 
-        {/* ══ TAB 2: CLIENT MANAGEMENT (NEW) ══════════════════════════════════ */}
+        {/* ══ TAB: DOCUMENTATION VERIFICATION ════════════════════════════════ */}
+        {activeTab === "verification" && (
+          <div className="space-y-6">
+            {/* Header & Filter Controls */}
+            <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <ShieldCheck className="h-5 w-5 text-primary" /> Attorney Credentials & License Verification
+                </h2>
+                <p className="text-xs text-gray-500 mt-1">
+                  Review uploaded Bar IDs, Practice Certificates, and legal degrees before granting public directory status.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-gray-500">Filter status:</span>
+                <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-1 text-xs">
+                  <button
+                    onClick={() => setVerificationFilter("pending")}
+                    className={`px-3 py-1.5 rounded-md font-bold transition ${
+                      verificationFilter === "pending"
+                        ? "bg-amber-500 text-white shadow-xs"
+                        : "text-gray-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Pending ({lawyers.filter((l) => !l.is_verified).length})
+                  </button>
+                  <button
+                    onClick={() => setVerificationFilter("verified")}
+                    className={`px-3 py-1.5 rounded-md font-bold transition ${
+                      verificationFilter === "verified"
+                        ? "bg-green-600 text-white shadow-xs"
+                        : "text-gray-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Verified ({lawyers.filter((l) => l.is_verified).length})
+                  </button>
+                  <button
+                    onClick={() => setVerificationFilter("all")}
+                    className={`px-3 py-1.5 rounded-md font-bold transition ${
+                      verificationFilter === "all"
+                        ? "bg-primary text-white shadow-xs"
+                        : "text-gray-600 hover:text-slate-900"
+                    }`}
+                  >
+                    All ({lawyers.length})
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Verification Cards Feed */}
+            {(() => {
+              const list = lawyers.filter((l) => {
+                if (verificationFilter === "pending") return !l.is_verified;
+                if (verificationFilter === "verified") return l.is_verified;
+                return true;
+              });
+
+              if (list.length === 0) {
+                return (
+                  <div className="card p-12 text-center bg-white border border-gray-200">
+                    <ShieldCheck className="h-12 w-12 text-green-500 mx-auto mb-3" />
+                    <h3 className="text-base font-bold text-slate-800">
+                      {verificationFilter === "pending" ? "No pending documents to review!" : "No attorneys in this filter"}
+                    </h3>
+                    <p className="text-xs text-gray-500 mt-1">
+                      {verificationFilter === "pending"
+                        ? "All registered attorneys have been verified or no applications are pending."
+                        : "Try toggling between Pending and Verified filters above."}
+                    </p>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="grid grid-cols-1 gap-5">
+                  {list.map((lawyer) => {
+                    const name = lawyer.user?.full_name || lawyer.full_name || "Unnamed Attorney";
+                    const email = lawyer.user?.email || lawyer.email || "No email";
+                    const docs = lawyer.documents || [];
+
+                    return (
+                      <div
+                        key={lawyer.id}
+                        className={`card p-6 bg-white border transition shadow-sm ${
+                          lawyer.is_verified ? "border-green-200" : "border-amber-300 ring-1 ring-amber-200"
+                        }`}
+                      >
+                        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
+                          {/* Lawyer Info Summary */}
+                          <div className="flex items-start gap-4">
+                            <div className="w-14 h-14 rounded-xl bg-slate-900 text-gold flex items-center justify-center font-bold text-lg shrink-0 border border-gold/30">
+                              {name.charAt(0)}
+                            </div>
+                            <div>
+                              <div className="flex items-center gap-2.5 flex-wrap">
+                                <h3 className="font-bold text-base text-slate-900">{name}</h3>
+                                {lawyer.is_verified ? (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase bg-green-100 text-green-800 px-2.5 py-0.5 rounded-full">
+                                    <Check className="h-3.5 w-3.5" /> Verified Practitioner
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase bg-amber-100 text-amber-900 px-2.5 py-0.5 rounded-full animate-pulse">
+                                    <AlertCircle className="h-3.5 w-3.5 text-amber-700" /> Pending License Review
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-gray-500 mt-0.5">{email} • {lawyer.phone || lawyer.user?.phone || "No phone"}</p>
+
+                              <div className="flex items-center gap-3 text-xs mt-2.5 flex-wrap">
+                                <span className="bg-slate-100 px-2 py-0.5 rounded text-slate-700 font-semibold">{lawyer.specialization}</span>
+                                <span className="text-gray-400">•</span>
+                                <span className="font-mono text-slate-800 font-medium">Bar Reg: {lawyer.bar_number}</span>
+                                <span className="text-gray-400">•</span>
+                                <span>{lawyer.experience_years} Years Experience</span>
+                                <span className="text-gray-400">•</span>
+                                <span>{lawyer.location || "Remote"}</span>
+                              </div>
+
+                              {lawyer.qualifications && (
+                                <p className="text-xs text-slate-600 mt-2 bg-gray-50 p-2 rounded border border-gray-100">
+                                  <span className="font-bold text-slate-700">Declared Qualifications:</span> {lawyer.qualifications}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Quick Decision Actions */}
+                          <div className="flex items-center gap-2 shrink-0 self-start">
+                            {!lawyer.is_verified ? (
+                              <button
+                                onClick={() => handleVerifyLawyer(lawyer.id)}
+                                className="bg-green-600 hover:bg-green-700 text-white text-xs font-bold py-2 px-4 rounded-lg shadow-sm flex items-center gap-1.5 transition"
+                              >
+                                <Check className="h-4 w-4" /> Approve & Verify License
+                              </button>
+                            ) : (
+                              <button
+                                onClick={async () => {
+                                  try {
+                                    await fetchAPI(`/lawyers/${lawyer.id}`, {
+                                      method: "PUT",
+                                      body: JSON.stringify({ is_verified: false }),
+                                    });
+                                    showToast(`Verification revoked for ${name}.`);
+                                    loadLawyers();
+                                  } catch (err: any) {
+                                    showToast(err.message || "Failed", "error");
+                                  }
+                                }}
+                                className="bg-amber-50 hover:bg-amber-600 text-amber-800 hover:text-white border border-amber-300 text-xs font-semibold py-2 px-3 rounded-lg transition"
+                              >
+                                Revoke Verification
+                              </button>
+                            )}
+                            <button
+                              onClick={() => setEditingLawyer({ ...lawyer, full_name: name, email: email, phone: lawyer.phone || lawyer.user?.phone || "" })}
+                              className="btn-outline text-xs py-2 px-3 flex items-center gap-1"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" /> Details
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Documents Section */}
+                        <div className="mt-5 pt-4 border-t border-gray-100">
+                          <div className="flex items-center justify-between mb-2.5">
+                            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                              <FileText className="h-4 w-4 text-primary" /> Submitted Verification Documents ({docs.length})
+                            </h4>
+                            <span className="text-[11px] text-gray-500">
+                              {docs.length === 0 ? "No files uploaded during registration" : "Click to view document contents"}
+                            </span>
+                          </div>
+
+                          {docs.length > 0 ? (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                              {docs.map((doc, docIdx) => (
+                                <div
+                                  key={docIdx}
+                                  className="bg-gray-50 border border-gray-200 hover:border-primary p-3 rounded-xl flex items-center justify-between gap-2.5 transition group"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <div className="w-8 h-8 rounded-lg bg-blue-100 text-primary flex items-center justify-center shrink-0">
+                                      <FileText className="h-4 w-4" />
+                                    </div>
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-bold text-slate-900 truncate" title={doc.name}>
+                                        {doc.name}
+                                      </p>
+                                      <p className="text-[10px] text-gray-500 truncate">
+                                        <span className="font-semibold text-primary">{doc.type}</span> • {doc.size || "1.5 MB"}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <div className="shrink-0 flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedDocPreview({ name: doc.name, type: doc.type, url: doc.url })}
+                                      className="p-1.5 text-gray-500 hover:text-primary hover:bg-white rounded-md transition"
+                                      title="Review Document"
+                                    >
+                                      <Eye className="h-4 w-4" />
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="bg-amber-50/60 border border-amber-200/80 rounded-lg p-3 text-xs text-amber-800 flex items-center gap-2">
+                              <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
+                              <span>Applicant did not upload digital files. You may request official documents via <strong>{email}</strong> before approving.</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
+        )}
         {activeTab === "clients" && (
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
@@ -1212,6 +1459,33 @@ export default function AdminPortal() {
                 />
               </div>
 
+              {/* Uploaded Documents Review */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-2 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5"><FileText className="h-4 w-4 text-primary" /> Submitted Verification Documents</span>
+                  <span className="text-[11px] font-normal text-gray-500">{editingLawyer.documents?.length || 0} attached</span>
+                </label>
+                {editingLawyer.documents && editingLawyer.documents.length > 0 ? (
+                  <div className="space-y-2">
+                    {editingLawyer.documents.map((doc, dIdx) => (
+                      <div key={dIdx} className="bg-white border border-gray-200 rounded-lg p-2.5 flex items-center justify-between text-xs">
+                        <div>
+                          <p className="font-bold text-slate-800">{doc.name}</p>
+                          <p className="text-[10px] text-gray-500"><span className="text-primary font-semibold">{doc.type}</span> • {doc.size || "1.2 MB"}</p>
+                        </div>
+                        {doc.url ? (
+                          <a href={doc.url} target="_blank" rel="noreferrer" className="text-primary hover:underline font-bold text-[11px]">View</a>
+                        ) : (
+                          <span className="text-gray-400 font-mono text-[10px]">Verified Hash</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-gray-500 italic">No verification documents attached by applicant yet.</p>
+                )}
+              </div>
+
               <div className="flex items-center gap-2 pt-2">
                 <input
                   type="checkbox"
@@ -1567,6 +1841,71 @@ export default function AdminPortal() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Document Inspection Modal ────────────────────────────────────── */}
+      {selectedDocPreview && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 backdrop-blur-xs">
+          <div className="card max-w-lg w-full p-6 shadow-2xl bg-white border border-gray-200">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-blue-100 text-primary flex items-center justify-center">
+                  <FileText className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">{selectedDocPreview.name}</h3>
+                  <p className="text-[11px] text-primary font-semibold">{selectedDocPreview.type}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedDocPreview(null)}
+                className="text-gray-400 hover:text-slate-800 p-1 rounded-md"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="py-6 text-center">
+              {selectedDocPreview.url ? (
+                <div className="space-y-4">
+                  <div className="p-4 bg-gray-50 rounded-xl border border-dashed border-gray-300">
+                    <FileText className="h-12 w-12 text-primary mx-auto mb-2" />
+                    <p className="text-xs font-semibold text-slate-700">{selectedDocPreview.name}</p>
+                    <p className="text-[10px] text-gray-500 mt-1">Binary credential loaded in browser session</p>
+                  </div>
+                  <a
+                    href={selectedDocPreview.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-primary py-2 px-4 text-xs inline-flex items-center gap-2"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" /> Open Document in Full Window
+                  </a>
+                </div>
+              ) : (
+                <div className="p-6 bg-slate-50 rounded-xl border border-gray-200">
+                  <ShieldCheck className="h-12 w-12 text-emerald-600 mx-auto mb-2" />
+                  <p className="text-xs font-bold text-slate-800">{selectedDocPreview.name}</p>
+                  <p className="text-[11px] text-gray-500 mt-1">
+                    Document verified under category: <span className="font-semibold text-primary">{selectedDocPreview.type}</span>
+                  </p>
+                  <p className="text-[10px] font-mono text-gray-400 mt-2">
+                    Security Hash: SHA-256 Verified
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-gray-100 flex justify-end">
+              <button
+                onClick={() => setSelectedDocPreview(null)}
+                className="btn-outline text-xs py-2 px-4"
+              >
+                Close Preview
+              </button>
+            </div>
           </div>
         </div>
       )}

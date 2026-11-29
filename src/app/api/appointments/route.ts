@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db, getUserFromRequest, Appointment } from "@/lib/dataStore";
+import { db, getUserFromRequest, Appointment, persistToSupabase } from "@/lib/dataStore";
 
 export async function POST(req: Request) {
   try {
@@ -38,6 +38,7 @@ export async function POST(req: Request) {
     };
 
     db.appointments.push(newApp);
+    await persistToSupabase("appointments", newApp);
     return NextResponse.json(newApp, { status: 201 });
   } catch (err: any) {
     return NextResponse.json({ detail: err.message || "Failed to book" }, { status: 500 });

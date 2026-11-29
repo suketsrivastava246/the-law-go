@@ -53,6 +53,7 @@ export async function PUT(
     if (body.about !== undefined) lawyer.about = body.about;
     if (body.avatar_url !== undefined) lawyer.avatar_url = body.avatar_url;
     if (body.languages !== undefined) lawyer.languages = body.languages;
+    if (body.documents !== undefined) lawyer.documents = body.documents;
     if (body.is_verified !== undefined) lawyer.is_verified = Boolean(body.is_verified);
     if (body.linkedin_url !== undefined) lawyer.linkedin_url = body.linkedin_url;
     if (body.support_email !== undefined) lawyer.support_email = body.support_email;
