@@ -10,9 +10,9 @@ export default function Footer() {
   const [settings, setSettings] = useState({
     support_email: "support@thelawgo.com",
     contact_email: "contact@thelawgo.com",
-    phone: "+1 (234) 567-890",
+    phone: "+91 9905953663",
     linkedin_url: "https://www.linkedin.com/company/the-law-go",
-    office_address: "Empire State Building, Suite 4800, New York, NY 10118",
+    office_address: "NRI Rd, V I T Campus, Sector-36, Karolan Ka Barh, Seesyawas, Jaipur, Rajasthan 302017",
   });
 
   useEffect(() => {

@@ -144,10 +144,10 @@ export default function AdminPortal() {
   const [siteSettings, setSiteSettings] = useState({
     support_email: "support@thelawgo.com",
     contact_email: "contact@thelawgo.com",
-    phone: "+1 (234) 567-890",
+    phone: "+91 9905953663",
     emergency_hotline: "+1 800-555-0199",
     linkedin_url: "https://www.linkedin.com/company/the-law-go",
-    office_address: "Empire State Building, Suite 4800, New York, NY 10118",
+    office_address: "NRI Rd, V I T Campus, Sector-36, Karolan Ka Barh, Seesyawas, Jaipur, Rajasthan 302017",
   });
   const [siteSettingsLoading, setSiteSettingsLoading] = useState(false);
   const [siteSettingsSaving, setSiteSettingsSaving] = useState(false);
@@ -1822,7 +1822,7 @@ export default function AdminPortal() {
                     <input
                       type="text"
                       required
-                      placeholder="+1 (234) 567-890"
+                      placeholder="+91 9905953663"
                       value={siteSettings.phone}
                       onChange={(e) => setSiteSettings({ ...siteSettings, phone: e.target.value })}
                       className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-primary"
@@ -1839,7 +1839,7 @@ export default function AdminPortal() {
                   </label>
                   <input
                     type="text"
-                    placeholder="Empire State Building, Suite 4800, New York, NY 10118"
+                    placeholder="NRI Rd, V I T Campus, Sector-36, Karolan Ka Barh, Seesyawas, Jaipur, Rajasthan 302017"
                     value={siteSettings.office_address}
                     onChange={(e) => setSiteSettings({ ...siteSettings, office_address: e.target.value })}
                     className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-primary"
