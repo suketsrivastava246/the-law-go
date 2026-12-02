@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import makeWASocket, {
   Browsers,
@@ -43,8 +44,14 @@ if (!g.__thelawgo_wa) {
 }
 
 const waState = g.__thelawgo_wa;
-const AUTH_DIR = path.join(process.cwd(), ".baileys_auth");
-const POLICY_FILE = path.join(process.cwd(), ".baileys_policy.json");
+const IS_SERVERLESS = Boolean(
+  process.env.NETLIFY ||
+    process.env.AWS_LAMBDA_FUNCTION_NAME ||
+    process.env.VERCEL
+);
+const WRITABLE_BASE_DIR = IS_SERVERLESS ? os.tmpdir() : process.cwd();
+const AUTH_DIR = path.join(WRITABLE_BASE_DIR, ".baileys_auth");
+const POLICY_FILE = path.join(WRITABLE_BASE_DIR, ".baileys_policy.json");
 
 function loadPersistedPolicy() {
   try {
