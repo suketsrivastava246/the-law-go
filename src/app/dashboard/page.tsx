@@ -851,7 +851,7 @@ export default function UserDashboard() {
                         href="/dashboard/secure-chat" 
                         className="btn-primary py-2.5 px-5 text-xs text-center font-semibold rounded-lg shadow-sm"
                       >
-                        Open Chat
+                        Open WhatsApp Chat
                       </Link>
                     )}
                     <Link 
