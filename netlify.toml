@@ -1,4 +1,3 @@
-# Netlify deployment configuration for Next.js frontend
 [build]
   command = "npm run build"
   publish = ".next"
