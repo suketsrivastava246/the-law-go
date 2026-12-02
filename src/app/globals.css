@@ -18,6 +18,38 @@
   --font-serif: "Merriweather", serif;
 }
 
+html {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(197, 168, 128, 0.55) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(30, 58, 138, 0.35);
+  border-radius: 9999px;
+  border: 1px solid transparent;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(197, 168, 128, 0.85);
+}
+
+html.dark ::-webkit-scrollbar-thumb {
+  background: rgba(197, 168, 128, 0.4);
+}
+
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(197, 168, 128, 0.8);
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
@@ -45,4 +77,68 @@ body {
 
 .section-padding {
   @apply py-16 md:py-24 px-4 md:px-8 max-w-7xl mx-auto;
+}
+
+/* Global Dark Theme Support */
+html.text-large {
+  font-size: 17px;
+}
+
+html.dark {
+  --background: #0b1120;
+  --foreground: #f1f5f9;
+  color-scheme: dark;
+}
+
+html.dark body {
+  background: #0b1120;
+  color: #f1f5f9;
+}
+
+html.dark .bg-ivory {
+  background-color: #0b1120 !important;
+}
+
+html.dark .card,
+html.dark aside.bg-white,
+html.dark main .bg-white {
+  background-color: #111827 !important;
+  border-color: #1f2937 !important;
+  color: #f1f5f9;
+}
+
+html.dark .bg-gray-50,
+html.dark .bg-gray-100 {
+  background-color: #1e293b !important;
+  border-color: #334155 !important;
+}
+
+html.dark .text-slate-900,
+html.dark .text-slate-800 {
+  color: #f8fafc !important;
+}
+
+html.dark .text-slate-700,
+html.dark .text-gray-700,
+html.dark .text-gray-600 {
+  color: #cbd5e1 !important;
+}
+
+html.dark .text-gray-500,
+html.dark .text-gray-400 {
+  color: #94a3b8 !important;
+}
+
+html.dark .border-gray-100,
+html.dark .border-gray-200,
+html.dark .border-gray-300 {
+  border-color: #334155 !important;
+}
+
+html.dark input:not([type="checkbox"]):not([type="radio"]),
+html.dark select,
+html.dark textarea {
+  background-color: #1e293b !important;
+  color: #f8fafc !important;
+  border-color: #334155 !important;
 }

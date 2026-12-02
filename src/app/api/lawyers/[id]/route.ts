@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/dataStore";
+import { db, getUserFromRequest, persistToSupabase } from "@/lib/dataStore";
+import { supabase } from "@/lib/supabase";
+import { validateEnrollmentNumber } from "@/lib/barValidation";
 
 export async function GET(
   req: Request,
@@ -11,6 +13,19 @@ export async function GET(
 
   if (!lawyer) {
     return NextResponse.json({ detail: "Lawyer not found" }, { status: 404 });
+  }
+
+  const requester = getUserFromRequest(req.headers.get("authorization"));
+  if (requester?.role === "lawyer") {
+    const isSelf =
+      lawyer.user_id === requester.id ||
+      lawyer.email.toLowerCase() === requester.email.toLowerCase();
+    if (!isSelf) {
+      return NextResponse.json(
+        { detail: "Viewing other lawyers' profiles is restricted for advocate accounts." },
+        { status: 403 }
+      );
+    }
   }
 
   return NextResponse.json({
@@ -46,7 +61,13 @@ export async function PUT(
     if (body.phone !== undefined) lawyer.phone = body.phone;
     if (body.specialization !== undefined) lawyer.specialization = body.specialization;
     if (body.experience_years !== undefined) lawyer.experience_years = Number(body.experience_years);
-    if (body.bar_number !== undefined) lawyer.bar_number = body.bar_number;
+    if (body.bar_number !== undefined) {
+      const barCheck = validateEnrollmentNumber(body.bar_number);
+      if (!barCheck.valid) {
+        return NextResponse.json({ detail: barCheck.error }, { status: 400 });
+      }
+      lawyer.bar_number = barCheck.normalized;
+    }
     if (body.qualifications !== undefined) lawyer.qualifications = body.qualifications;
     if (body.location !== undefined) lawyer.location = body.location;
     if (body.fee_per_hour !== undefined) lawyer.fee_per_hour = Number(body.fee_per_hour);
@@ -78,6 +99,8 @@ export async function PUT(
       userMatch.phone = lawyer.phone;
     }
 
+    await persistToSupabase("lawyers", lawyer);
+
     return NextResponse.json(lawyer);
   } catch (err: any) {
     return NextResponse.json({ detail: err.message || "Failed to update lawyer profile" }, { status: 500 });
@@ -103,6 +126,17 @@ export async function DELETE(
   const uIdx = db.users.findIndex((u) => u.id === deleted.user_id || u.email.toLowerCase() === deleted.email.toLowerCase());
   if (uIdx !== -1) {
     db.users.splice(uIdx, 1);
+  }
+
+  if (supabase) {
+    try {
+      await supabase.from("lawyers").delete().eq("id", numId);
+      if (deleted.user_id) {
+        await supabase.from("users").delete().eq("id", deleted.user_id);
+      }
+    } catch (e) {
+      console.error("Supabase lawyer delete error:", e);
+    }
   }
 
   return new NextResponse(null, { status: 204 });

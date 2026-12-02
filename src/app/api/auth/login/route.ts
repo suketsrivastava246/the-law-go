@@ -25,6 +25,18 @@ export async function POST(req: Request) {
       return NextResponse.json({ detail: "Invalid email or password" }, { status: 400 });
     }
 
+    let isVerified = true;
+    let lawyerProfile = null;
+    if (user.role === "lawyer") {
+      const lawyer = db.lawyers.find(
+        (l) => l.user_id === user.id || l.email.toLowerCase() === user.email.toLowerCase()
+      );
+      if (lawyer) {
+        lawyerProfile = lawyer;
+        isVerified = Boolean(lawyer.is_verified);
+      }
+    }
+
     const token = createToken({ id: user.id, email: user.email, role: user.role });
 
     return NextResponse.json({
@@ -35,6 +47,8 @@ export async function POST(req: Request) {
         email: user.email,
         full_name: user.full_name,
         role: user.role,
+        is_verified: isVerified,
+        lawyer_id: lawyerProfile?.id,
       },
     });
   } catch (err: any) {

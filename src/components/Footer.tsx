@@ -6,6 +6,7 @@ import { Scale, Mail, Phone, ExternalLink } from "lucide-react";
 import API_BASE from "@/lib/api";
 
 export default function Footer() {
+  const [userRole, setUserRole] = useState<string | null>(null);
   const [settings, setSettings] = useState({
     support_email: "support@thelawgo.com",
     contact_email: "contact@thelawgo.com",
@@ -21,6 +22,24 @@ export default function Footer() {
         if (data) setSettings((prev) => ({ ...prev, ...data }));
       })
       .catch((err) => console.error("Error loading site settings in footer", err));
+
+    const checkRole = () => {
+      const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+      if (!token) {
+        setUserRole(null);
+        return;
+      }
+      fetch(`${API_BASE}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((u) => setUserRole(u?.role || null))
+        .catch(() => setUserRole(null));
+    };
+
+    checkRole();
+    window.addEventListener("storage", checkRole);
+    return () => window.removeEventListener("storage", checkRole);
   }, []);
 
   return (
@@ -61,12 +80,16 @@ export default function Footer() {
               <li>
                 <Link href="/" className="hover:text-gold transition-colors">Home</Link>
               </li>
-              <li>
-                <Link href="/lawyers" className="hover:text-gold transition-colors">Find a Lawyer</Link>
-              </li>
-              <li>
-                <Link href="/book" className="hover:text-gold transition-colors">Book Consultation</Link>
-              </li>
+              {userRole !== "lawyer" && (
+                <>
+                  <li>
+                    <Link href="/lawyers" className="hover:text-gold transition-colors">Find a Lawyer</Link>
+                  </li>
+                  <li>
+                    <Link href="/book" className="hover:text-gold transition-colors">Book Consultation</Link>
+                  </li>
+                </>
+              )}
               <li>
                 <Link href="/dashboard" className="hover:text-gold transition-colors">User Dashboard</Link>
               </li>

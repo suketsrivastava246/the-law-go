@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/dataStore";
+import { db, getUserFromRequest } from "@/lib/dataStore";
 
 export async function GET(
   req: Request,
@@ -13,7 +13,25 @@ export async function GET(
     return NextResponse.json({ detail: "Resource not found" }, { status: 404 });
   }
 
-  return NextResponse.json(resource);
+  const user = getUserFromRequest(req.headers.get("authorization"));
+  if (!user) {
+    // Public preview: return outer header/summary only (hide full statutory text & PDF URL)
+    return NextResponse.json({
+      id: resource.id,
+      title: resource.title,
+      category: resource.category,
+      summary: resource.summary,
+      author: resource.author,
+      read_time: resource.read_time,
+      jurisdiction: resource.jurisdiction,
+      created_at: resource.created_at,
+      page_count: resource.page_count,
+      has_pdf: Boolean(resource.pdf_url),
+      locked: true,
+    });
+  }
+
+  return NextResponse.json({ ...resource, has_pdf: Boolean(resource.pdf_url), locked: false });
 }
 
 export async function PUT(
@@ -21,6 +39,13 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const user = getUserFromRequest(req.headers.get("authorization"));
+    if (!user || user.role !== "admin") {
+      return NextResponse.json(
+        { detail: "Unauthorized" },
+        { status: user ? 403 : 401 }
+      );
+    }
     const { id } = await params;
     const numId = parseInt(id);
     const resource = db.resources.find((r) => r.id === numId);

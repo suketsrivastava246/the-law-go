@@ -1,55 +1,78 @@
 import { NextResponse } from "next/server";
-import { db, getUserFromRequest } from "@/lib/dataStore";
+import { db, getAppointmentSessionState, getUserFromRequest } from "@/lib/dataStore";
 
 export async function GET(req: Request) {
   const user = getUserFromRequest(req.headers.get("authorization"));
-  let apps = [...db.appointments];
-
-  if (user) {
-    if (user.role === "lawyer") {
-      // Find lawyer entry matching this user
-      const lawyer = db.lawyers.find(
-        (l) => l.user_id === user.id || l.email.toLowerCase() === user.email.toLowerCase()
-      );
-      const lawyerId = lawyer ? lawyer.id : 1;
-      apps = apps.filter((a) => a.lawyer_id === lawyerId || a.lawyer_id === user.id);
-    } else if (user.role === "client") {
-      apps = apps.filter((a) => a.client_id === user.id);
-    }
+  if (!user) {
+    return NextResponse.json([], { status: 401 });
   }
 
-  // Ensure lawyer and client details are attached to each appointment
-  const formatted = apps.map((a) => {
-    const lawyer = db.lawyers.find((l) => l.id === a.lawyer_id) || db.lawyers[0];
-    const client = db.users.find((u) => u.id === a.client_id) || {
-      id: 2,
-      full_name: "John Doe",
-      email: "john@example.com",
-      phone: "+1 555-019-2831",
-    };
-    return {
-      ...a,
-      client: {
-        id: client.id,
-        full_name: client.full_name,
-        email: client.email,
-        phone: client.phone,
-      },
-      lawyer: a.lawyer || (lawyer
-        ? {
-            id: lawyer.id,
-            full_name: lawyer.full_name,
-            email: lawyer.email,
-            phone: lawyer.phone,
-            specialization: lawyer.specialization,
-            avatar_url: lawyer.avatar_url,
-          }
-        : {
-            full_name: "Adv. Sarah Jenkins",
-            specialization: a.specialization || "Family & Marriage Law",
-          }),
-    };
-  });
+  let apps = [...db.appointments];
+
+  if (user.role === "lawyer") {
+    const lawyer = db.lawyers.find(
+      (l) => l.user_id === user.id || l.email.toLowerCase() === user.email.toLowerCase()
+    );
+    if (!lawyer) {
+      return NextResponse.json([]);
+    }
+    // Strictly share only clients who have PAID this specific lawyer
+    apps = apps.filter(
+      (a) =>
+        (a.lawyer_id === lawyer.id || a.lawyer_id === user.id) &&
+        a.payment_status === "paid"
+    );
+  } else if (user.role === "client") {
+    apps = apps.filter((a) => a.client_id === user.id);
+  }
+
+  // Attach verified real lawyer and client details + live session timer state
+  const formatted = apps
+    .map((a) => {
+      const lawyer = db.lawyers.find(
+        (l) => l.id === a.lawyer_id || l.user_id === a.lawyer_id
+      );
+      const client = db.users.find((u) => u.id === a.client_id);
+
+      if (!lawyer || !client) {
+        return null;
+      }
+
+      const sessionState = getAppointmentSessionState(a);
+
+      return {
+        ...a,
+        lawyer_id: lawyer.id,
+        duration_minutes: sessionState.duration_minutes,
+        has_started: sessionState.has_started,
+        is_before_start: sessionState.is_before_start,
+        is_time_over: sessionState.is_time_over,
+        is_open: sessionState.is_open,
+        remaining_seconds: sessionState.remaining_seconds,
+        starts_in_seconds: sessionState.starts_in_seconds,
+        scheduled_start_at: sessionState.scheduled_start_at,
+        scheduled_end_at: sessionState.scheduled_end_at,
+        client: {
+          id: client.id,
+          full_name: client.full_name,
+          email: client.email,
+          phone: client.phone || "",
+          avatar_url: client.avatar_url || "",
+        },
+        lawyer: {
+          id: lawyer.id,
+          full_name: lawyer.full_name,
+          email: lawyer.email,
+          phone: lawyer.phone || "",
+          specialization: lawyer.specialization,
+          location: lawyer.location || "",
+          bar_number: lawyer.bar_number || "",
+          fee_per_hour: lawyer.fee_per_hour || 0,
+          avatar_url: lawyer.avatar_url || "",
+        },
+      };
+    })
+    .filter(Boolean);
 
   return NextResponse.json(formatted);
 }

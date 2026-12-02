@@ -10,7 +10,9 @@ export type User = {
   phone: string;
   password_hash: string;
   role: Role;
+  avatar_url?: string;
   is_active: boolean;
+  created_at?: string;
 };
 
 export type SiteSettings = {
@@ -69,6 +71,9 @@ export type LegalResource = {
   author: string;
   read_time: string;
   jurisdiction: string;
+  pdf_url?: string;
+  file_name?: string;
+  page_count?: number;
   created_at?: string;
 };
 
@@ -94,6 +99,14 @@ export type Appointment = {
   brief_subject: string;
   detailed_description?: string;
   status: "pending" | "confirmed" | "completed" | "cancelled";
+  payment_status?: "paid" | "unpaid";
+  paid_amount?: number;
+  payment_method?: string;
+  payment_reference?: string;
+  paid_at?: string;
+  duration_minutes?: number;
+  session_started_at?: string;
+  session_expires_at?: string;
   lawyer?: {
     id: number;
     full_name: string;
@@ -120,7 +133,57 @@ export type ChatMessage = {
   attachment?: { name: string; size: string; type: string };
 };
 
-// ─── Initial Users (includes Admin, Clients, AND all 6 Verified Lawyers) ─────
+export type CallSdpPayload = {
+  type: "offer" | "answer" | "pranswer" | "rollback";
+  sdp?: string;
+};
+
+export type CallIceCandidatePayload = {
+  candidate?: string;
+  sdpMid?: string | null;
+  sdpMLineIndex?: number | null;
+  usernameFragment?: string | null;
+};
+
+export type CallSignalSession = {
+  id: string;
+  conversation_key: string;
+  appointment_id: number;
+  mode: "voice" | "video";
+  caller_user_id: number;
+  caller_name: string;
+  caller_role: "lawyer" | "client";
+  callee_user_id: number;
+  callee_name: string;
+  status: "ringing" | "accepted" | "rejected" | "ended" | "expired";
+  offer?: CallSdpPayload | null;
+  answer?: CallSdpPayload | null;
+  caller_candidates: CallIceCandidatePayload[];
+  callee_candidates: CallIceCandidatePayload[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type NotificationRecord = {
+  id: string;
+  recipient_user_id: number;
+  recipient_role: "admin" | "lawyer" | "client";
+  recipient_name: string;
+  recipient_email: string;
+  recipient_phone?: string;
+  event_type: "client_registered" | "lawyer_registered" | "lawyer_approved" | "appointment_booked";
+  title: string;
+  message: string;
+  email_sent: boolean;
+  email_error?: string;
+  whatsapp_sent: boolean;
+  whatsapp_url?: string;
+  whatsapp_error?: string;
+  read: boolean;
+  created_at: string;
+};
+
+// ─── Initial Users (System Admin Only; No Demo Accounts) ──────────────────────
 const initialUsers: User[] = [
   {
     id: 1,
@@ -129,372 +192,196 @@ const initialUsers: User[] = [
     phone: "+1 800-555-0100",
     password_hash: "admin123",
     role: "admin",
-    is_active: true,
-  },
-  {
-    id: 2,
-    full_name: "John Doe",
-    email: "john@example.com",
-    phone: "+1 555-019-2831",
-    password_hash: "password123",
-    role: "client",
-    is_active: true,
-  },
-  {
-    id: 3,
-    full_name: "Jane Smith",
-    email: "client@thelawgo.com",
-    phone: "+1 555-019-2832",
-    password_hash: "password123",
-    role: "client",
-    is_active: true,
-  },
-  {
-    id: 4,
-    full_name: "Robert Taylor",
-    email: "robert.taylor@techventures.io",
-    phone: "+1 415-555-8822",
-    password_hash: "password123",
-    role: "client",
-    is_active: true,
-  },
-  {
-    id: 5,
-    full_name: "Emily Davis",
-    email: "emily.davis@healthcorp.org",
-    phone: "+1 617-555-9011",
-    password_hash: "password123",
-    role: "client",
-    is_active: true,
-  },
-  // All 6 Verified Lawyer Users for Demo & Production Login
-  {
-    id: 101,
-    full_name: "Adv. Sarah Jenkins",
-    email: "sarah.jenkins@thelawgo.com",
-    phone: "+1 212-555-0143",
-    password_hash: "password123",
-    role: "lawyer",
-    is_active: true,
-  },
-  {
-    id: 102,
-    full_name: "Adv. Michael Chen",
-    email: "michael.chen@thelawgo.com",
-    phone: "+1 415-555-0188",
-    password_hash: "password123",
-    role: "lawyer",
-    is_active: true,
-  },
-  {
-    id: 103,
-    full_name: "Adv. Marcus Vance",
-    email: "marcus.vance@thelawgo.com",
-    phone: "+1 312-555-0199",
-    password_hash: "password123",
-    role: "lawyer",
-    is_active: true,
-  },
-  {
-    id: 104,
-    full_name: "Adv. Priya Sharma",
-    email: "priya.sharma@thelawgo.com",
-    phone: "+1 512-555-0177",
-    password_hash: "password123",
-    role: "lawyer",
-    is_active: true,
-  },
-  {
-    id: 105,
-    full_name: "Adv. Elena Rostova",
-    email: "elena.rostova@thelawgo.com",
-    phone: "+1 206-555-0133",
-    password_hash: "password123",
-    role: "lawyer",
-    is_active: true,
-  },
-  {
-    id: 106,
-    full_name: "Adv. David Miller",
-    email: "david.miller@thelawgo.com",
-    phone: "+1 617-555-0112",
-    password_hash: "password123",
-    role: "lawyer",
+    avatar_url: "",
     is_active: true,
   },
 ];
 
-const initialLawyers: Lawyer[] = [
-  {
-    id: 1,
-    user_id: 101,
-    full_name: "Adv. Sarah Jenkins",
-    email: "sarah.jenkins@thelawgo.com",
-    phone: "+1 212-555-0143",
-    specialization: "Family & Marriage Law",
-    experience_years: 12,
-    bar_number: "NY-984210",
-    qualifications: "J.D. from Harvard Law School, B.A. in Psychology from NYU",
-    location: "New York, NY",
-    fee_per_hour: 150.0,
-    about: "Adv. Sarah Jenkins is an accomplished family attorney specializing in divorce mediation, child custody arrangements, and prenuptial agreements with a compassionate, resolution-first focus.",
-    avatar_url: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?q=80&w=400&auto=format&fit=crop",
-    rating: 4.9,
-    reviews_count: 124,
-    languages: "English, Spanish",
-    is_verified: true,
-    linkedin_url: "https://www.linkedin.com/in/sarah-jenkins-law",
-    support_email: "sarah.support@thelawgo.com",
-    contact_email: "sarah.jenkins@thelawgo.com",
-    is_publicly_visible: true,
-    user: {
-      id: 101,
-      full_name: "Adv. Sarah Jenkins",
-      email: "sarah.jenkins@thelawgo.com",
-      phone: "+1 212-555-0143",
-      role: "lawyer",
-    },
-  },
-  {
-    id: 2,
-    user_id: 102,
-    full_name: "Adv. Michael Chen",
-    email: "michael.chen@thelawgo.com",
-    phone: "+1 415-555-0188",
-    specialization: "Corporate & Business Law",
-    experience_years: 15,
-    bar_number: "CA-841920",
-    qualifications: "LL.M. Stanford Law School, B.S. in Economics UC Berkeley",
-    location: "San Francisco, CA",
-    fee_per_hour: 220.0,
-    about: "Adv. Michael Chen counsels startups, VC funds, and high-growth businesses on mergers, venture financings, commercial contracts, and international cross-border compliance.",
-    avatar_url: "https://images.unsplash.com/photo-1556157382-97eda2d62296?q=80&w=400&auto=format&fit=crop",
-    rating: 4.8,
-    reviews_count: 89,
-    languages: "English, Mandarin",
-    is_verified: true,
-    user: {
-      id: 102,
-      full_name: "Adv. Michael Chen",
-      email: "michael.chen@thelawgo.com",
-      phone: "+1 415-555-0188",
-      role: "lawyer",
-    },
-  },
-  {
-    id: 3,
-    user_id: 103,
-    full_name: "Adv. Marcus Vance",
-    email: "marcus.vance@thelawgo.com",
-    phone: "+1 312-555-0199",
-    specialization: "Criminal Law",
-    experience_years: 18,
-    bar_number: "IL-552194",
-    qualifications: "J.D. Northwestern Pritzker School of Law, Former Assistant State Prosecutor",
-    location: "Chicago, IL",
-    fee_per_hour: 190.0,
-    about: "With nearly two decades of trial experience, Adv. Marcus Vance provides rigorous criminal defense representation in complex felony charges, white-collar matters, and appellate litigation.",
-    avatar_url: "https://images.unsplash.com/photo-1560250097-0b93528c311a?q=80&w=400&auto=format&fit=crop",
-    rating: 4.9,
-    reviews_count: 152,
-    languages: "English",
-    is_verified: true,
-    user: {
-      id: 103,
-      full_name: "Adv. Marcus Vance",
-      email: "marcus.vance@thelawgo.com",
-      phone: "+1 312-555-0199",
-      role: "lawyer",
-    },
-  },
-  {
-    id: 4,
-    user_id: 104,
-    full_name: "Adv. Priya Sharma",
-    email: "priya.sharma@thelawgo.com",
-    phone: "+1 512-555-0177",
-    specialization: "Civil & Property Law",
-    experience_years: 10,
-    bar_number: "TX-719324",
-    qualifications: "J.D. University of Texas at Austin, B.Arch in Urban Planning",
-    location: "Austin, TX",
-    fee_per_hour: 140.0,
-    about: "Specializing in real estate title verifications, commercial lease disputes, zoning laws, and land-partition suits across municipal and federal jurisdictions.",
-    avatar_url: "https://images.unsplash.com/photo-1580489944761-15a19d654956?q=80&w=400&auto=format&fit=crop",
-    rating: 4.7,
-    reviews_count: 68,
-    languages: "English, Hindi",
-    is_verified: true,
-    user: {
-      id: 104,
-      full_name: "Adv. Priya Sharma",
-      email: "priya.sharma@thelawgo.com",
-      phone: "+1 512-555-0177",
-      role: "lawyer",
-    },
-  },
-  {
-    id: 5,
-    user_id: 105,
-    full_name: "Adv. Elena Rostova",
-    email: "elena.rostova@thelawgo.com",
-    phone: "+1 206-555-0133",
-    specialization: "Cyber Crime",
-    experience_years: 8,
-    bar_number: "WA-441029",
-    qualifications: "J.D. University of Washington, Certified Information Privacy Professional (CIPP/US)",
-    location: "Seattle, WA",
-    fee_per_hour: 175.0,
-    about: "Adv. Elena Rostova focuses on cyber forensics, ransomware extortion defense, data protection compliance (GDPR/CCPA), and digital defamation.",
-    avatar_url: "https://images.unsplash.com/photo-1573497019940-1c28c88b4f3e?q=80&w=400&auto=format&fit=crop",
-    rating: 5.0,
-    reviews_count: 42,
-    languages: "English, Russian, French",
-    is_verified: true,
-    user: {
-      id: 105,
-      full_name: "Adv. Elena Rostova",
-      email: "elena.rostova@thelawgo.com",
-      phone: "+1 206-555-0133",
-      role: "lawyer",
-    },
-  },
-  {
-    id: 6,
-    user_id: 106,
-    full_name: "Adv. David Miller",
-    email: "david.miller@thelawgo.com",
-    phone: "+1 617-555-0112",
-    specialization: "Taxation & Finance",
-    experience_years: 14,
-    bar_number: "MA-338102",
-    qualifications: "LL.M. in Taxation Boston University, CPA & J.D.",
-    location: "Boston, MA",
-    fee_per_hour: 210.0,
-    about: "Expert in corporate structuring, cross-border tax disputes, IRS audit defenses, estate planning, and wealth succession advisory.",
-    avatar_url: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=400&auto=format&fit=crop",
-    rating: 4.8,
-    reviews_count: 94,
-    languages: "English",
-    is_verified: true,
-    user: {
-      id: 106,
-      full_name: "Adv. David Miller",
-      email: "david.miller@thelawgo.com",
-      phone: "+1 617-555-0112",
-      role: "lawyer",
-    },
-  },
-];
+const initialLawyers: Lawyer[] = [];
 
 const initialResources: LegalResource[] = [
   {
-    id: 1,
-    title: "Understanding Your Fundamental Rights Under the Constitution",
-    category: "Constitution",
-    summary: "A comprehensive primer on essential procedural guarantees, due process protections, and free speech bounds.",
-    content: `The Constitution serves as the supreme law of the land, establishing the architecture of government and preserving core liberties against arbitrary state action.
-
-### 1. The Guarantee of Due Process
-The Due Process clauses ensure that no individual may be deprived of life, liberty, or property without appropriate legal safeguards. Procedural due process demands notice and a meaningful opportunity to be heard before an impartial tribunal.
-
-### 2. Equal Protection Under Law
-Government entities are prohibited from denying any person equal protection of the laws. Any legislative classification touching suspect classes faces strict judicial scrutiny.
-
-### 3. Freedom of Speech & Assembly
-While expression is protected broadly, the law recognizes valid time, place, and manner restrictions. Clear understanding of these boundaries allows citizens to exercise their democratic rights responsibly.`,
-    author: "Constitutional Law Bureau",
-    read_time: "6 min read",
-    jurisdiction: "Federal / National",
+    "id": 1,
+    "title": "The Constitution of India",
+    "category": "Constitution",
+    "summary": "The supreme legal charter of the Republic of India defining fundamental rights, directive principles of state policy, citizenship, parliament, judiciary, emergency provisions, and constitutional remedies.",
+    "content": "The Constitution of India is the supreme law of the land, establishing the framework of government, dividing powers between the Union and the States, and guaranteeing fundamental freedoms to all citizens.\n\n### 1. Fundamental Rights (Articles 12 \u2013 35)\nPart III guarantees vital protections against arbitrary state interference:\n\u2022 Right to Equality (Articles 14\u201318): Equality before the law and prohibition of discrimination based on religion, race, caste, sex, or place of birth.\n\u2022 Right to Freedom (Articles 19\u201322): Protection of speech, assembly, association, movement, residence, and profession, along with procedural safeguards on arrest.\n\u2022 Right against Exploitation (Articles 23\u201324): Prohibition of human trafficking and hazardous child labour.\n\u2022 Freedom of Religion (Articles 25\u201328): Freedom of conscience and the right to profess, practice, and propagate religion.\n\u2022 Cultural and Educational Rights (Articles 29\u201330): Protection of minority interests and right to establish educational institutions.\n\u2022 Right to Constitutional Remedies (Article 32): The cornerstone right to approach the Supreme Court directly for the enforcement of Fundamental Rights via writs (Habeas Corpus, Mandamus, Prohibition, Quo Warranto, Certiorari).\n\n### 2. Directive Principles & Fundamental Duties\nPart IV outlines socioeconomic goals guiding legislative enactments, while Part IVA (Article 51A) enumerates the moral and civic duties of every Indian citizen.\n\n### 3. Judicial Architecture & Federalism\nEstablishes an independent unified judiciary with the Supreme Court at the apex, High Courts across states, and autonomous dispute mechanisms between the Union and State governments.",
+    "author": "Constituent Assembly of India / Ministry of Law",
+    "read_time": "25 min primer",
+    "jurisdiction": "Federal / Republic of India",
+    "pdf_url": "/legal-docs/The_Constitution_of_India.pdf",
+    "file_name": "The_Constitution_of_India.pdf",
+    "page_count": 404
   },
   {
-    id: 2,
-    title: "Commercial Contracts & Breach of Agreement: A Founder's Guide",
-    category: "Corporate Law",
-    summary: "Learn how contracts are formed, how to draft enforceable limitation of liability clauses, and legal remedies for default.",
-    content: `Contracts form the operational bedrock of commercial enterprise. In modern commercial jurisprudence, clear drafting prevents catastrophic litigation.
-
-### Essential Elements of Formation
-• Offer and Acceptance: Unambiguous terms communicated and accepted without variation.
-• Consideration: Quid pro quo—each party must pledge value (goods, services, monetary payment, or forbearance).
-• Capacity & Legality: Parties must possess legal capacity and the object must be lawful.
-
-### Remedies Upon Material Breach
-1. Expectation Damages: Placing the injured party in the position they would have occupied had the contract been performed.
-2. Liquidated Damages: Pre-agreed sums that represent a reasonable forecast of anticipated harm.
-3. Injunctive Relief: In circumstances of unique intellectual property or non-competes, courts may order specific performance.`,
-    author: "Corporate Advisory Group",
-    read_time: "8 min read",
-    jurisdiction: "Commercial Courts",
+    "id": 2,
+    "title": "The Bharatiya Nyaya Sanhita, 2023 (BNS)",
+    "category": "Criminal Law",
+    "summary": "India's modern substantive criminal penal code replacing the Indian Penal Code (IPC) 1860, codifying offenses against the human body, property, public order, and women & children with community service provisions.",
+    "content": "The Bharatiya Nyaya Sanhita, 2023 (Act No. 45 of 2023) modernizes India's substantive criminal jurisprudence, superseding the Indian Penal Code of 1860 with a citizen-centric, streamlined framework.\n\n### 1. Architecture of the Sanhita\nComprising 358 sections organized into 20 chapters, the BNS introduces progressive sentencing reforms, rationalized punishment tiers, and legal definitions reflecting modern technological and societal realities.\n\n### 2. Landmark Additions & Reforms\n\u2022 Community Service as Punishment: Introduced for minor misdemeanors and first-time petty offenses as an alternative to incarceration.\n\u2022 Offenses Against Women & Children: Consolidated into Chapter V, introducing stringent statutory minimums for aggravated sexual offenses and gang rape.\n\u2022 Organized Crime & Terrorist Acts: Codified under Section 111 & 113 to address syndicates, cybercrime rings, trafficking, and extortion without requiring state-level ad-hoc legislation.\n\u2022 Mob Lynching & Hate Offenses: Explicit penalties formulated for murder or grievous hurt committed on grounds of race, caste, sex, or place of birth by a group of five or more persons.\n\n### 3. Decolonized Statutory Vocabulary\nModernizes archaic Victorian penal concepts, streamlines abetment and criminal conspiracy, and enhances judicial discretion in proportionate sentencing.",
+    "author": "Parliament of India / Ministry of Law & Justice",
+    "read_time": "20 min read",
+    "jurisdiction": "Criminal Courts (National)",
+    "pdf_url": "/legal-docs/Bharatiya_Nyaya_Sanhita_2023.pdf",
+    "file_name": "Bharatiya_Nyaya_Sanhita_2023.pdf",
+    "page_count": 137
   },
   {
-    id: 3,
-    title: "Criminal Defense 101: Custody, Bail, and Interrogation Rights",
-    category: "Criminal Law",
-    summary: "Crucial legal knowledge on right to silence, statutory timelines for arraignment, and securing bail.",
-    content: `The criminal justice system operates under the fundamental presumption of innocence until proven guilty beyond a reasonable doubt.
-
-### What to Do If Detained
-1. Invoke the Right to Counsel Immediately: Expressly state: 'I wish to remain silent and I request to speak with my attorney.'
-2. Do Not Consent to Warrantless Searches: Unless an emergency exception applies, insist on seeing a judicially signed search warrant.
-3. Right to Prompt Arraignment: In most jurisdictions, an arrested individual must be brought before a judicial officer within 24 to 48 hours for bail determination.`,
-    author: "Adv. Marcus Vance",
-    read_time: "7 min read",
-    jurisdiction: "Criminal Courts",
+    "id": 3,
+    "title": "The Bharatiya Nagarik Suraksha Sanhita, 2023 (BNSS)",
+    "category": "Criminal Law",
+    "summary": "Comprehensive procedural code replacing the CrPC 1973, setting mandatory rules for electronic FIRs, forensic crime scene investigations, detention timelines, trial in absentia, and revised bail norms.",
+    "content": "The Bharatiya Nagarik Suraksha Sanhita, 2023 (Act No. 46 of 2023) governs criminal procedural law in India, establishing transparent investigation rules, digital court processes, and rights of arrested persons.\n\n### 1. Key Procedural Innovations\n\u2022 Mandatory Forensic Evidence: Forensic investigation is made mandatory for offenses carrying punishments of 7 years or more under Section 176(3).\n\u2022 Zero FIR & Electronic FIR: Citizens can report offenses at any police station regardless of territorial jurisdiction, with electronic filing options formalized.\n\u2022 Time-Bound Police Inquiries: Clear statutory deadlines for investigation, filing of police reports (chargesheets), and framing of charges within 60 days of commitment.\n\u2022 Trials in Absentia: Section 356 permits trial and sentencing of proclaimed offenders who have absconded to evade justice.\n\n### 2. Bail Reforms & Detainee Protections\n\u2022 Under Section 479, first-time undertrial prisoners who have served one-third of the maximum sentence are eligible for mandatory release on personal bond.\n\u2022 Audio-video recording of search, seizure, and witness statements to eliminate custodial coercion and evidence tampering.\n\n### 3. Integrated Criminal Justice System (ICJS)\nSeamless digital interoperability between courts, police stations, forensic laboratories, and correctional facilities across India.",
+    "author": "Parliament of India / Ministry of Home Affairs",
+    "read_time": "22 min read",
+    "jurisdiction": "Criminal Courts & Police Stations",
+    "pdf_url": "/legal-docs/Bharatiya_Nagarik_Suraksha_Sanhita_2023.pdf",
+    "file_name": "Bharatiya_Nagarik_Suraksha_Sanhita_2023.pdf",
+    "page_count": 297
   },
   {
-    id: 4,
-    title: "Navigating Child Custody Guidelines & Parenting Plans",
-    category: "Family Law",
-    summary: "Understand how courts evaluate the Best Interests of the Child and how to construct viable joint parenting agreements.",
-    content: `Family transitions involving minor children require structured, objective frameworks. Courts evaluate custody through the guiding doctrine of the child's best interests.
-
-### Legal Custody vs. Physical Custody
-• Legal Custody: Decision-making authority over major life decisions—education, medical treatment, and religious upbringing.
-• Physical Custody: Where the child resides on a daily basis.
-
-### Components of a Strong Parenting Plan
-A comprehensive parenting plan eliminates ambiguity by detailing:
-- Weekday and weekend alternating schedules
-- Holiday and school vacation distributions
-- Methods of parental communication and mediation protocols before returning to court.`,
-    author: "Family Law Practice Division",
-    read_time: "5 min read",
-    jurisdiction: "Family Court",
+    "id": 4,
+    "title": "The Bharatiya Sakshya Adhiniyam, 2023 (BSA)",
+    "category": "Criminal Law",
+    "summary": "The statutory law of evidence replacing the Indian Evidence Act 1872, officially recognizing digital and electronic records as primary evidence and formulating modern witness protection standards.",
+    "content": "The Bharatiya Sakshya Adhiniyam, 2023 (Act No. 47 of 2023) consolidates and standardizes the admissibility and evaluation of evidence in Indian courts.\n\n### 1. Digital Evidence as Primary Evidence\nSection 61 recognizes electronic and digital records as primary evidence on equal footing with paper documents. This includes server logs, cloud storage entries, mobile messages, emails, digital certificates, and semiconductor memory records.\n\n### 2. Certificates & Electronic Integrity\nSection 63 establishes streamlined certification procedures for electronic records, dispensing with cumbersome technical affidavits when system integrity can be verified cryptographically or through official forensic verification.\n\n### 3. Witness Examination & Joint Trials\n\u2022 Modernized provisions on accomplice evidence, presumption of legitimacy, burden of proof in criminal trials, and examination through audio-video electronic means.\n\u2022 Protection of vulnerable witnesses and children during cross-examination.",
+    "author": "Parliament of India / Ministry of Law & Justice",
+    "read_time": "15 min read",
+    "jurisdiction": "Civil & Criminal Courts",
+    "pdf_url": "/legal-docs/Bharatiya_Sakshya_Adhiniyam_2023.pdf",
+    "file_name": "Bharatiya_Sakshya_Adhiniyam_2023.pdf",
+    "page_count": 98
   },
   {
-    id: 5,
-    title: "Cyber Crime, Online Fraud, and Digital Identity Protection",
-    category: "Cyber Crime",
-    summary: "Statutory remedies for online identity theft, unauthorized account access, and cyber extortion.",
-    content: `As financial and personal transactions migrate digitally, malicious cyber intrusion and ransomware pose unprecedented challenges.
-
-### Key Statutory Offenses
-• Computer Fraud and Abuse: Accessing protected computational systems without authorization or exceeding permitted access.
-• Identity Theft: Misappropriation of identifying credentials for fraudulent enrichment.
-• Electronic Defamation and Harassment: Targeted campaigns aimed at malicious intimidation or reputational harm.
-
-### Immediate Defensive Steps
-Notify bank and credit bureaus immediately, request a fraud freeze, compile forensic headers and screenshots, and lodge a formal report with cyber crime law enforcement agencies.`,
-    author: "Cyber Law & Forensics Institute",
-    read_time: "6 min read",
-    jurisdiction: "Cyber & Federal",
+    "id": 5,
+    "title": "The Indian Contract Act, 1872",
+    "category": "Corporate Law",
+    "summary": "The fundamental commercial legislation governing legal agreements, offer and acceptance, consideration, breach of contract, specific performance, and special contracts of indemnity and guarantee.",
+    "content": "The Indian Contract Act, 1872 (Act No. 9 of 1872) establishes the foundational legal framework under which all commercial enterprise, service relationships, and financial transactions operate.\n\n### 1. Essential Elements of a Valid Contract (Section 10)\nAn agreement is enforceable as a contract when made with:\n\u2022 Free consent of parties competent to contract (Section 13\u201322).\n\u2022 Lawful consideration and lawful object (Section 23\u201325).\n\u2022 Absence of express statutory prohibition or declared voidness.\n\n### 2. Breach of Agreement and Remedies (Sections 73 \u2013 75)\n\u2022 Consequential & General Damages: The injured party is entitled to compensation for direct losses naturally arising in the usual course of things from breach (Hadley v. Baxendale doctrine).\n\u2022 Liquidated Damages & Penalties: Section 74 empowers courts to award reasonable compensation not exceeding the pre-agreed sum, preventing penal exploitation.\n\n### 3. Special Contracts\n\u2022 Indemnity and Guarantee (Sections 124\u2013147): Rights of surety, discharge of guarantor obligations.\n\u2022 Bailment and Pledge (Sections 148\u2013181): Bailee standard of reasonable care, rights of pawnee.\n\u2022 Law of Agency (Sections 182\u2013238): Principal's liability for agent acts and ostensible authority.",
+    "author": "Legislative Department / Commercial Law Division",
+    "read_time": "18 min read",
+    "jurisdiction": "Commercial & Civil Courts",
+    "pdf_url": "/legal-docs/Indian_Contract_Act_1872.pdf",
+    "file_name": "Indian_Contract_Act_1872.pdf",
+    "page_count": 53
   },
   {
-    id: 6,
-    title: "Corporate Taxation & Compliance Checklist for Businesses",
-    category: "Taxation",
-    summary: "Key tax filing dates, deductible expense guidelines, and how to prepare for audit scrutiny.",
-    content: `Maintaining strict compliance with federal and state revenue authorities safeguards businesses from severe civil penalties and criminal audits.
-
-### Best Practices for Corporate Records
-1. Maintain separate personal and business bank accounts to maintain the corporate shield.
-2. Reconcile payroll tax withholdings and timely remit social security withholdings.
-3. Preserve digital substantiation for all deductions exceeding statutory threshold amounts for at least 7 years.`,
-    author: "Tax & Financial Regulation Desk",
-    read_time: "7 min read",
-    jurisdiction: "Internal Revenue / State Tax",
+    "id": 6,
+    "title": "The Code of Civil Procedure, 1908 (CPC)",
+    "category": "Civil Litigation",
+    "summary": "The definitive procedural code governing the institution of civil suits, plaints, written statements, temporary injunctions, execution of decrees, and civil appellate remedies.",
+    "content": "The Code of Civil Procedure, 1908 (Act No. 5 of 1908) regulates the administration and procedure of civil courts across India.\n\n### 1. Core Principles of Civil Adjudication\n\u2022 Res Judicata (Section 11): Bars subsequent litigation on matters directly and substantially in issue in a former suit between the same parties decided by a competent court.\n\u2022 Inherent Powers of Civil Courts (Section 151): Preserves the court's authority to make orders necessary for the ends of justice or to prevent abuse of process.\n\n### 2. Key Orders in Civil Practice\n\u2022 Order VI: General Rules of Pleadings (material facts must be stated, evidence omitted).\n\u2022 Order VII: Requisites of a Plaint & Grounds for Rejection (Rule 11).\n\u2022 Order VIII: Written Statement, Set-off, and Counter-claim timelines.\n\u2022 Order XXXIX (Rules 1 & 2): Temporary Injunctions\u2014Prima Facie Case, Balance of Convenience, and Irreparable Injury criteria.\n\u2022 Order XXI: Detailed mechanisms for attachment, sale, and execution of civil decrees.",
+    "author": "Ministry of Law & Justice / Civil Courts",
+    "read_time": "24 min read",
+    "jurisdiction": "Civil Courts of India",
+    "pdf_url": "/legal-docs/Code_of_Civil_Procedure_1908.pdf",
+    "file_name": "Code_of_Civil_Procedure_1908.pdf",
+    "page_count": 347
   },
+  {
+    "id": 7,
+    "title": "The Companies Act, 2013",
+    "category": "Corporate Law",
+    "summary": "The comprehensive legislation regulating corporate incorporation, directors' fiduciary liabilities, corporate governance, CSR, mergers, auditor duties, and NCLT dispute mechanisms.",
+    "content": "The Companies Act, 2013 (Act No. 18 of 2013) governs all private, public, producer, and one-person corporations in India.\n\n### 1. Corporate Governance & Board Accountability\n\u2022 Section 166 codifies directors' duties: duty to act in good faith, promote company objectives, exercise independent judgment, and avoid conflict of interest.\n\u2022 Independent Directors and mandatory committees: Audit Committee, Nomination & Remuneration Committee, and Corporate Social Responsibility (CSR) under Section 135.\n\n### 2. Shareholder Protection & Oppression Remedies\n\u2022 Sections 241\u2013244 empower minority shareholders to petition the National Company Law Tribunal (NCLT) against oppression, mismanagement, or conduct prejudicial to public interest.\n\u2022 Class Action Suits under Section 245 allow investors to seek damages against fraudulent directors and statutory auditors.\n\n### 3. Financial Statements, Mergers & Compliance\nStandardized international accounting norms, fast-track small company mergers (Section 233), and strict oversight by the Serious Fraud Investigation Office (SFIO).",
+    "author": "Ministry of Corporate Affairs (MCA)",
+    "read_time": "20 min read",
+    "jurisdiction": "MCA / NCLT / Corporate Courts",
+    "pdf_url": "/legal-docs/Companies_Act_2013.pdf",
+    "file_name": "Companies_Act_2013.pdf",
+    "page_count": 288
+  },
+  {
+    "id": 8,
+    "title": "Bare Law on GST Acts and Rules (CGST, IGST, UTGST)",
+    "category": "Taxation",
+    "summary": "Complete statutory bare act compilation of Central and Integrated Goods and Services Tax, input tax credits, inverse duty structures, e-way bill compliances, and tribunal appeals.",
+    "content": "Published by the Institute of Chartered Accountants of India (ICAI), this comprehensive statutory repository compiles the CGST, IGST, and UTGST Acts along with the detailed procedural rules.\n\n### 1. Fundamental Architecture of Indirect Tax\n\u2022 Section 9: Levy and collection on supply of goods and services.\n\u2022 Concept of Supply (Section 7): Encompassing sale, transfer, barter, exchange, license, rental, lease, or disposal for consideration in the course of business.\n\n### 2. Input Tax Credit (ITC) Mechanisms\n\u2022 Section 16 & 17: Strict statutory conditions for claiming Input Tax Credit, matching invoices on the GST Portal, and blocked credits.\n\u2022 Reverse Charge Mechanism (RCM): Liability shifted to recipient entities under designated goods and service categories.\n\n### 3. Enforcement, E-Way Bills & Appellate Process\n\u2022 Search, seizure, and summons powers under Section 67\u201370.\n\u2022 Appellate hierarchy: Adjudicating Authority to Appellate Authority, Goods & Services Tax Appellate Tribunal (GSTAT), and High Court writ remedies.",
+    "author": "Institute of Chartered Accountants of India (ICAI) / CBIC",
+    "read_time": "30 min reference",
+    "jurisdiction": "GST Council & Appellate Tribunals",
+    "pdf_url": "/legal-docs/Bare_Law_on_GST_Act_and_Rules.pdf",
+    "file_name": "Bare_Law_on_GST_Act_and_Rules.pdf",
+    "page_count": 647
+  },
+  {
+    "id": 9,
+    "title": "The Banking Regulation Act, 1949",
+    "category": "Banking & Finance",
+    "summary": "Statutory framework governing commercial and cooperative banking operations, licensing, liquidity, management oversight, and Reserve Bank of India (RBI) regulatory control.",
+    "content": "The Banking Regulation Act, 1949 (Act No. 10 of 1949) empowers the Reserve Bank of India (RBI) to supervise and regulate banking operations across India to safeguard depositor interests and macroeconomic stability.\n\n### 1. Regulatory Scope & Licensing\n\u2022 Section 6 defines the legitimate forms of business in which banking companies may engage.\n\u2022 Section 22 mandates RBI licenses prior to commencing banking activities in India.\n\n### 2. Supervisory Directives (Section 35A)\nEmpowers the Reserve Bank of India to issue binding directions to banking institutions in public interest, to prevent affairs from being conducted detrimentally to depositors, or to secure proper banking management.\n\n### 3. Capital Adequacy & Asset Quality\nStatutory Liquidity Ratio (SLR), Cash Reserve Ratio (CRR), moratorium mechanisms, asset reconstruction, and compulsory amalgamation in insolvency scenarios.",
+    "author": "Reserve Bank of India / Ministry of Finance",
+    "read_time": "16 min read",
+    "jurisdiction": "Reserve Bank of India & Debt Recovery Tribunals",
+    "pdf_url": "/legal-docs/Banking_Regulation_Act_1949.pdf",
+    "file_name": "Banking_Regulation_Act_1949.pdf",
+    "page_count": 108
+  },
+  {
+    "id": 10,
+    "title": "The Hindu Marriage Act, 1955",
+    "category": "Family Law",
+    "summary": "Codified personal law governing the solemnization of Hindu marriages, conditions for validity, restitution of conjugal rights, judicial separation, and grounds for contested and mutual divorce.",
+    "content": "The Hindu Marriage Act, 1955 (Act No. 25 of 1955) codifies marriage and matrimonial relief among Hindus, Buddhists, Jains, and Sikhs in India.\n\n### 1. Conditions for a Valid Marriage (Section 5)\n\u2022 Monogamy: Neither party has a spouse living at the time of marriage.\n\u2022 Mental Capacity: Capable of giving valid consent; free from unsoundness of mind.\n\u2022 Age Requirements: Bridegroom 21 years of age, bride 18 years of age.\n\u2022 Prohibited Relationships & Sapinda: Parties not within degrees of prohibited relationship unless custom permits.\n\n### 2. Matrimonial Remedies\n\u2022 Restitution of Conjugal Rights (Section 9): Remedy when either spouse has withdrawn from the society of the other without reasonable excuse.\n\u2022 Judicial Separation (Section 10): Relief from matrimonial cohabitation obligations without dissolving marriage.\n\u2022 Divorce Grounds (Section 13): Adultery, cruelty, desertion for 2+ years, conversion, mental illness, incurable disease.\n\u2022 Mutual Consent Divorce (Section 13B): Joint petition with 6-month statutory reflection period (waivable under judicial discretion).\n\n### 3. Ancillary Protections\nPermanent Alimony & Maintenance under Section 25, maintenance pendente lite under Section 24, and custody of minor children under Section 26.",
+    "author": "Ministry of Law & Justice / Family Courts",
+    "read_time": "12 min read",
+    "jurisdiction": "Family Courts of India",
+    "pdf_url": "/legal-docs/The_Hindu_Marriage_Act_1955.pdf",
+    "file_name": "The_Hindu_Marriage_Act_1955.pdf",
+    "page_count": 13
+  },
+  {
+    "id": 11,
+    "title": "The Muslim Marriage Act & Personal Law Framework",
+    "category": "Family Law",
+    "summary": "Statutory and personal legal provisions governing Muslim marriage contracts, marriage officers, mahr obligations, and judicial dissolution of marriage under the Dissolution of Muslim Marriages Act.",
+    "content": "This statute and personal law compendium details the contractual nature of Muslim marriage (Nikah), appointment of official marriage registrars, and statutory grounds for dissolution.\n\n### 1. Legal Nature of Muslim Marriage\n\u2022 In Islamic jurisprudence, marriage is a civil contract entered into with offer (Ijab), acceptance (Qabul), and valid consideration in the form of dower (Mahr).\n\u2022 The appointment and jurisdiction of authorized Muslim Marriage Officers to record and authenticate matrimonial contracts.\n\n### 2. The Dissolution of Muslim Marriages Act\nStatutory rights granted to Muslim women to obtain a decree for the dissolution of marriage on specified grounds:\n\u2022 Whereabouts of husband unknown for a period of 4 years.\n\u2022 Failure to provide maintenance for a period of 2 years.\n\u2022 Imprisonment of husband for 7 years or more.\n\u2022 Failure to perform marital obligations for 3 years without reasonable cause.\n\u2022 Impotency, mental illness, cruelty, or repudiation of marriage (Option of Puberty).\n\n### 3. Mahr & Post-Divorce Entitlements\nEnforceability of prompt and deferred mahr debts, return of gifts, and maintenance during iddat and beyond as governed by landmark Supreme Court judgments.",
+    "author": "Ministry of Law & Justice / Family Courts",
+    "read_time": "10 min read",
+    "jurisdiction": "Family Courts & Personal Law",
+    "pdf_url": "/legal-docs/Muslim_Marriage_Act.pdf",
+    "file_name": "Muslim_Marriage_Act.pdf",
+    "page_count": 15
+  },
+  {
+    "id": 12,
+    "title": "The Registration Act, 1908 (With State Notifications)",
+    "category": "Property Law",
+    "summary": "The definitive statute governing compulsory and optional registration of real estate instruments, sale deeds, leases, wills, power of attorneys, and the legal consequences of non-registration.",
+    "content": "The Registration Act, 1908 (Act No. 16 of 1908) consolidates the enactments relating to the registration of documents, establishing public notice and indisputable title evidence.\n\n### 1. Documents Compulsorily Registrable (Section 17)\nInstruments that mandate registration to confer legal effect:\n\u2022 Gifts of immovable property.\n\u2022 Non-testamentary instruments creating, declaring, assigning, or limiting rights in immovable property valued at \u20b9100 or upward (sale deeds, mortgages, release deeds).\n\u2022 Leases of immovable property from year to year or exceeding one year.\n\u2022 Contracts for transfer of immovable property for consideration under Section 53A of Transfer of Property Act.\n\n### 2. Documents Optionally Registrable (Section 18)\nWills, leases not exceeding one year, partition agreements, and movable property obligations.\n\n### 3. Legal Consequences of Non-Registration (Section 49)\nAn unregistered document requiring compulsory registration shall not affect any immovable property comprised therein, nor confer any power to adopt, nor be received as evidence of any transaction affecting such property.",
+    "author": "Department of Registration & Stamps",
+    "read_time": "14 min read",
+    "jurisdiction": "Sub-Registrar Offices / Property Courts",
+    "pdf_url": "/legal-docs/The_Registration_Act_1908.pdf",
+    "file_name": "The_Registration_Act_1908.pdf",
+    "page_count": 65
+  },
+  {
+    "id": 13,
+    "title": "Handbook of Road Safety & Legal Regulations",
+    "category": "Citizen Rights",
+    "summary": "Comprehensive official handbook by the Legal Services Authority detailing road safety statutory provisions, Good Samaritan legal protections, accident claim liabilities, and MACT compensation procedures.",
+    "content": "Published by the State Legal Services Authority under the aegis of the National Legal Services Authority (NALSA), this handbook educates citizens and practitioners on road safety rights.\n\n### 1. Good Samaritan Legal Protections\n\u2022 Under Supreme Court guidelines and Motor Vehicles Act Section 134A, any bystander who assists a road accident victim is protected from civil and criminal liability.\n\u2022 Good Samaritans are not forced to disclose identity, pay hospital admission fees, or endure police station interrogations.\n\n### 2. Motor Accident Claims Tribunal (MACT)\n\u2022 Statutory framework under Chapter XII of Motor Vehicles Act for awarding just compensation to victims and surviving dependents.\n\u2022 Strict liability and no-fault compensation provisions for hit-and-run accidents.\n\u2022 Third-party mandatory motor insurance claims process and calculation of loss of dependency.\n\n### 3. Preventative Road Standards & Traffic Law\nSpeed regulations, seatbelt/helmet enforcement, prohibition of mobile device usage while operating a vehicle, and driver duties in emergency situations.",
+    "author": "State Legal Services Authority / MoRTH",
+    "read_time": "15 min read",
+    "jurisdiction": "Legal Services Authority & MACT Tribunals",
+    "pdf_url": "/legal-docs/Handbook_of_Road_Safety.pdf",
+    "file_name": "Handbook_of_Road_Safety.pdf",
+    "page_count": 44
+  },
+  {
+    "id": 14,
+    "title": "Traffic Rules in India: Citizen Guide & Motor Vehicles Law",
+    "category": "Citizen Rights",
+    "summary": "Practical legal guide on motorist rights during police stops, challan verification procedures, DigiLocker digital documents validity, drunken driving legal thresholds, and penalties under the MV Act.",
+    "content": "An essential legal handbook demystifying the Motor Vehicles (Amendment) Act and motorist constitutional safeguards during police encounters across Indian roads.\n\n### 1. Rights When Stopped by Traffic Police\n\u2022 Uniform & Identification: Traffic officers must wear official uniform with name tag and service number visible. Sub-inspectors and above rank can issue summary challans.\n\u2022 Confiscation of Driving License: Can only occur under specific statutory violations (drunken driving, red-light jumping, fatal accidents) against a proper physical or digital receipt.\n\u2022 Keys & Vehicle Towing: Police officers cannot arbitrarily remove vehicle keys from ignition while vehicle is occupied.\n\n### 2. DigiLocker & mParivahan Legal Validity\nAs per Ministry of Road Transport & Highways (MoRTH) official notifications, digital copies of Driving License, RC, Insurance, and PUC stored in DigiLocker or mParivahan are legally equivalent to physical originals under the Information Technology Act.\n\n### 3. Drunken Driving Legal Thresholds (Section 185)\nBlood Alcohol Concentration (BAC) exceeding 30 mg per 100 ml of blood detected by breath analyzer constitutes an offense requiring judicial summons, not spot fine settlement.",
+    "author": "Citizen Legal Empowerment Desk",
+    "read_time": "10 min read",
+    "jurisdiction": "Motor Vehicles Act / Traffic Police",
+    "pdf_url": "/legal-docs/Traffic_Rules_in_India_Guide.pdf",
+    "file_name": "Traffic_Rules_in_India_Guide.pdf",
+    "page_count": 23
+  }
 ];
 
 const initialHeroSlides: HeroSlide[] = [
@@ -530,75 +417,9 @@ const initialHeroSlides: HeroSlide[] = [
   },
 ];
 
-const initialAppointments: Appointment[] = [
-  {
-    id: 1,
-    client_id: 2,
-    lawyer_id: 1,
-    specialization: "Family & Marriage Law",
-    consultation_type: "Video Call",
-    date: "2026-11-04",
-    time_slot: "10:00 AM",
-    brief_subject: "Child Custody & Parenting Agreement Review",
-    detailed_description: "Seeking legal advice regarding formalizing holiday parenting schedules.",
-    status: "confirmed",
-    lawyer: {
-      id: 1,
-      full_name: "Adv. Sarah Jenkins",
-      email: "sarah.jenkins@thelawgo.com",
-      phone: "+1 212-555-0143",
-      specialization: "Family & Marriage Law",
-      avatar_url: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?q=80&w=400&auto=format&fit=crop",
-    },
-  },
-];
+const initialAppointments: Appointment[] = [];
 
-const initialMessages: ChatMessage[] = [
-  {
-    id: "msg-1",
-    conversation_key: "lawyer-1_client-2",
-    appointment_id: 1,
-    sender_role: "client",
-    sender_name: "John Doe",
-    text: "Hello Counselor Sarah, I have submitted the draft agreement along with my notes.",
-    created_at: new Date(Date.now() - 3600000).toISOString(),
-    time: "10:15 AM",
-    status: "read",
-  },
-  {
-    id: "msg-2",
-    conversation_key: "lawyer-1_client-2",
-    appointment_id: 1,
-    sender_role: "lawyer",
-    sender_name: "Adv. Sarah Jenkins",
-    text: "Hello John, I have thoroughly reviewed Section 8 regarding the agreement clauses.",
-    created_at: new Date(Date.now() - 3000000).toISOString(),
-    time: "10:22 AM",
-    status: "read",
-  },
-  {
-    id: "msg-3",
-    conversation_key: "lawyer-1_client-2",
-    appointment_id: 1,
-    sender_role: "lawyer",
-    sender_name: "Adv. Sarah Jenkins",
-    text: "I have prepared the revised addendum to protect your interests. Let's discuss it in our upcoming session.",
-    created_at: new Date(Date.now() - 2400000).toISOString(),
-    time: "10:25 AM",
-    status: "read",
-  },
-  {
-    id: "msg-4",
-    conversation_key: "lawyer-1_client-2",
-    appointment_id: 1,
-    sender_role: "client",
-    sender_name: "John Doe",
-    text: "Thank you Counselor. When can we proceed with the review?",
-    created_at: new Date(Date.now() - 1200000).toISOString(),
-    time: "11:42 AM",
-    status: "read",
-  },
-];
+const initialMessages: ChatMessage[] = [];
 
 const initialSiteSettings: SiteSettings = {
   support_email: "support@thelawgo.com",
@@ -618,15 +439,20 @@ const g = globalThis as unknown as {
   __thelawgo_appointments?: Appointment[];
   __thelawgo_settings?: SiteSettings;
   __thelawgo_messages?: ChatMessage[];
+  __thelawgo_notifications?: NotificationRecord[];
+  __thelawgo_calls?: CallSignalSession[];
+  __thelawgo_synced?: boolean;
 };
 
 if (!g.__thelawgo_users) g.__thelawgo_users = [...initialUsers];
-if (!g.__thelawgo_lawyers) g.__thelawgo_lawyers = [...initialLawyers];
+if (!g.__thelawgo_lawyers) g.__thelawgo_lawyers = [];
 if (!g.__thelawgo_resources) g.__thelawgo_resources = [...initialResources];
 if (!g.__thelawgo_slides) g.__thelawgo_slides = [...initialHeroSlides];
-if (!g.__thelawgo_appointments) g.__thelawgo_appointments = [...initialAppointments];
+if (!g.__thelawgo_appointments) g.__thelawgo_appointments = [];
 if (!g.__thelawgo_settings) g.__thelawgo_settings = { ...initialSiteSettings };
-if (!g.__thelawgo_messages) g.__thelawgo_messages = [...initialMessages];
+if (!g.__thelawgo_messages) g.__thelawgo_messages = [];
+if (!g.__thelawgo_notifications) g.__thelawgo_notifications = [];
+if (!g.__thelawgo_calls) g.__thelawgo_calls = [];
 
 export const db = {
   users: g.__thelawgo_users,
@@ -636,11 +462,20 @@ export const db = {
   appointments: g.__thelawgo_appointments,
   siteSettings: g.__thelawgo_settings,
   messages: g.__thelawgo_messages,
+  notifications: g.__thelawgo_notifications,
+  calls: g.__thelawgo_calls,
 };
 
+function mergeArrayInPlace<T>(target: T[], items: T[]) {
+  target.splice(0, target.length, ...items);
+}
+
 // ── Supabase Background Sync Layer ───────────────────────────────────────────
-export async function syncFromSupabase() {
+export async function syncFromSupabase(force = false) {
   if (!isSupabaseConfigured || !supabase) return;
+  if (g.__thelawgo_synced && !force) return;
+  g.__thelawgo_synced = true;
+
   try {
     const [uRes, lRes, aRes, mRes, rRes, sRes, setRes] = await Promise.all([
       supabase.from("users").select("*"),
@@ -652,22 +487,42 @@ export async function syncFromSupabase() {
       supabase.from("site_settings").select("*").single(),
     ]);
 
-    if (uRes.data && uRes.data.length > 0) db.users = uRes.data;
-    if (lRes.data && lRes.data.length > 0) db.lawyers = lRes.data;
-    if (aRes.data && aRes.data.length > 0) db.appointments = aRes.data;
-    if (mRes.data && mRes.data.length > 0) db.messages = mRes.data;
-    if (rRes.data && rRes.data.length > 0) db.resources = rRes.data;
-    if (sRes.data && sRes.data.length > 0) db.slides = sRes.data;
-    if (setRes.data) db.siteSettings = setRes.data;
+    if (uRes.data && uRes.data.length > 0) mergeArrayInPlace(db.users, uRes.data);
+    if (lRes.data && lRes.data.length > 0) mergeArrayInPlace(db.lawyers, lRes.data);
+    if (aRes.data && aRes.data.length > 0) mergeArrayInPlace(db.appointments, aRes.data);
+    if (mRes.data && mRes.data.length > 0) mergeArrayInPlace(db.messages, mRes.data);
+    if (rRes.data && rRes.data.length > 0) mergeArrayInPlace(db.resources, rRes.data);
+    if (sRes.data && sRes.data.length > 0) mergeArrayInPlace(db.slides, sRes.data);
+    if (setRes.data) Object.assign(db.siteSettings, setRes.data);
   } catch (err) {
     console.error("Supabase sync error (falling back to memory):", err);
   }
 }
 
+// Initial sync on startup
+syncFromSupabase();
+
 export async function persistToSupabase(table: string, payload: any) {
-  if (!isSupabaseConfigured || !supabase) return;
+  if (!isSupabaseConfigured || !supabase || !payload) return;
   try {
-    await supabase.from(table).upsert(payload);
+    const cleanPayload: Record<string, any> = { ...payload };
+    if (table === "lawyers") {
+      delete cleanPayload.user;
+    }
+
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const { error } = await supabase.from(table).upsert(cleanPayload);
+      if (!error) return;
+
+      const missingColMatch = error.message?.match(/Could not find the '([^']+)' column/);
+      if (error.code === "PGRST204" && missingColMatch && missingColMatch[1] in cleanPayload) {
+        delete cleanPayload[missingColMatch[1]];
+        continue;
+      }
+
+      console.error(`Supabase upsert warning (${table}):`, error.message);
+      return;
+    }
   } catch (err) {
     console.error(`Failed to persist to Supabase ${table}:`, err);
   }
@@ -703,4 +558,173 @@ export function getUserFromRequest(authHeader?: string | null): User | null {
   const decoded = verifyToken(token);
   if (!decoded) return null;
   return db.users.find((u) => u.id === decoded.id) || null;
+}
+
+export function getTodayLocalDateStr(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function parseTimeSlotToHoursMinutes(
+  timeSlot?: string | null
+): { hours: number; minutes: number } | null {
+  if (!timeSlot || typeof timeSlot !== "string") return null;
+  const cleaned = timeSlot.trim().replace(/\s+/g, " ");
+  if (!cleaned) return null;
+
+  // Match 12-hour e.g. "05:30 PM", "5:30pm", "6 PM"
+  const m12 = cleaned.match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)$/i);
+  if (m12) {
+    let hours = parseInt(m12[1], 10);
+    const minutes = m12[2] ? parseInt(m12[2], 10) : 0;
+    const period = m12[3].toUpperCase();
+    if (hours < 1 || hours > 12 || minutes < 0 || minutes > 59) return null;
+    if (period === "AM") {
+      if (hours === 12) hours = 0;
+    } else {
+      if (hours !== 12) hours += 12;
+    }
+    return { hours, minutes };
+  }
+
+  // Match 24-hour e.g. "17:30", "09:05", "9:05"
+  const m24 = cleaned.match(/^(\d{1,2}):(\d{2})$/);
+  if (m24) {
+    const hours = parseInt(m24[1], 10);
+    const minutes = parseInt(m24[2], 10);
+    if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+    return { hours, minutes };
+  }
+
+  return null;
+}
+
+export function formatTimeSlot12Hour(timeSlot?: string | null): string {
+  const parsed = parseTimeSlotToHoursMinutes(timeSlot);
+  if (!parsed) return (timeSlot || "").trim();
+  const period = parsed.hours >= 12 ? "PM" : "AM";
+  const h12 = parsed.hours % 12 === 0 ? 12 : parsed.hours % 12;
+  return `${String(h12).padStart(2, "0")}:${String(parsed.minutes).padStart(2, "0")} ${period}`;
+}
+
+export function parseDateAndTimeToMs(dateStr?: string | null, timeSlot?: string | null): number | null {
+  if (!dateStr || typeof dateStr !== "string") return null;
+  const dm = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!dm) return null;
+  const parsedTime = parseTimeSlotToHoursMinutes(timeSlot);
+  if (!parsedTime) return null;
+  const year = parseInt(dm[1], 10);
+  const month = parseInt(dm[2], 10);
+  const day = parseInt(dm[3], 10);
+  const dt = new Date(year, month - 1, day, parsedTime.hours, parsedTime.minutes, 0, 0);
+  if (Number.isNaN(dt.getTime())) return null;
+  return dt.getTime();
+}
+
+export function getAppointmentSessionState(app: Appointment, nowMs = Date.now()) {
+  const durationMinutes = Math.max(1, Number(app.duration_minutes) || 60);
+  const scheduledStartMs = parseDateAndTimeToMs(app.date, app.time_slot);
+
+  if (app.status === "completed") {
+    return {
+      duration_minutes: durationMinutes,
+      has_started: true,
+      is_before_start: false,
+      is_time_over: true,
+      is_open: false,
+      remaining_seconds: 0,
+      starts_in_seconds: 0,
+      scheduled_start_at: scheduledStartMs ? new Date(scheduledStartMs).toISOString() : null,
+      scheduled_end_at:
+        app.session_expires_at ||
+        (scheduledStartMs ? new Date(scheduledStartMs + durationMinutes * 60_000).toISOString() : null),
+    };
+  }
+
+  if (scheduledStartMs !== null) {
+    const scheduledEndMs = scheduledStartMs + durationMinutes * 60_000;
+    const effectiveEndMs = app.session_expires_at
+      ? Math.min(scheduledEndMs, new Date(app.session_expires_at).getTime())
+      : scheduledEndMs;
+
+    if (nowMs < scheduledStartMs) {
+      return {
+        duration_minutes: durationMinutes,
+        has_started: false,
+        is_before_start: true,
+        is_time_over: false,
+        is_open: false,
+        remaining_seconds: durationMinutes * 60,
+        starts_in_seconds: Math.max(1, Math.ceil((scheduledStartMs - nowMs) / 1000)),
+        scheduled_start_at: new Date(scheduledStartMs).toISOString(),
+        scheduled_end_at: new Date(effectiveEndMs).toISOString(),
+      };
+    }
+
+    const remainingMs = Math.max(0, effectiveEndMs - nowMs);
+    const isTimeOver = remainingMs <= 0;
+    return {
+      duration_minutes: durationMinutes,
+      has_started: true,
+      is_before_start: false,
+      is_time_over: isTimeOver,
+      is_open: !isTimeOver,
+      remaining_seconds: isTimeOver ? 0 : Math.ceil(remainingMs / 1000),
+      starts_in_seconds: 0,
+      scheduled_start_at: new Date(scheduledStartMs).toISOString(),
+      scheduled_end_at: new Date(effectiveEndMs).toISOString(),
+    };
+  }
+
+  // Fallback for legacy records without parseable date/time
+  const hasStarted = Boolean(app.session_started_at && app.session_expires_at);
+  if (!hasStarted || !app.session_expires_at) {
+    return {
+      duration_minutes: durationMinutes,
+      has_started: false,
+      is_before_start: false,
+      is_time_over: false,
+      is_open: true,
+      remaining_seconds: durationMinutes * 60,
+      starts_in_seconds: 0,
+      scheduled_start_at: null,
+      scheduled_end_at: null,
+    };
+  }
+
+  const expiresMs = new Date(app.session_expires_at).getTime();
+  const remainingMs = Math.max(0, expiresMs - nowMs);
+  const isTimeOver = remainingMs <= 0;
+  return {
+    duration_minutes: durationMinutes,
+    has_started: true,
+    is_before_start: false,
+    is_time_over: isTimeOver,
+    is_open: !isTimeOver,
+    remaining_seconds: isTimeOver ? 0 : Math.ceil(remainingMs / 1000),
+    starts_in_seconds: 0,
+    scheduled_start_at: app.session_started_at || null,
+    scheduled_end_at: app.session_expires_at,
+  };
+}
+
+export function findPaidAppointmentsForPair(lawyerIdOrUserId: number, clientId: number): Appointment[] {
+  const matchingLawyerIds = new Set<number>([lawyerIdOrUserId]);
+  const lawyerRecord = db.lawyers.find(
+    (l) => l.id === lawyerIdOrUserId || l.user_id === lawyerIdOrUserId
+  );
+  if (lawyerRecord) {
+    matchingLawyerIds.add(lawyerRecord.id);
+    if (lawyerRecord.user_id) matchingLawyerIds.add(lawyerRecord.user_id);
+  }
+
+  return db.appointments.filter(
+    (a) =>
+      a.client_id === clientId &&
+      matchingLawyerIds.has(a.lawyer_id) &&
+      a.payment_status === "paid" &&
+      a.status !== "cancelled"
+  );
 }

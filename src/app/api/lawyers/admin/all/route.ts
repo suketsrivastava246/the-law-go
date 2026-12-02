@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/dataStore";
+import { db, syncFromSupabase } from "@/lib/dataStore";
 
 export async function GET() {
+  await syncFromSupabase();
+
   const formatted = db.lawyers.map((l) => ({
     ...l,
     user: l.user || {
@@ -12,5 +14,6 @@ export async function GET() {
       role: "lawyer",
     },
   }));
+
   return NextResponse.json(formatted);
 }

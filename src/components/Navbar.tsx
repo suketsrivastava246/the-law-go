@@ -3,21 +3,23 @@ import API_BASE from "@/lib/api";
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { Menu, X, Scale, User, LogOut, LayoutDashboard, Shield } from "lucide-react";
+import { Menu, X, Scale, User, LogOut, LayoutDashboard } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
+import { useUILanguage } from "@/lib/uiLanguage";
 
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
   const [user, setUser] = useState<{ full_name: string; email: string; role: string } | null>(null);
   const pathname = usePathname();
   const router = useRouter();
+  const { t } = useUILanguage();
 
   const navLinks = [
-    { name: "Home", href: "/" },
-    { name: "Find a Lawyer", href: "/lawyers" },
-    { name: "Legal Resources", href: "/resources" },
-    { name: "News & Insights", href: "/news" },
-    { name: "AI Assistant", href: "/ai" },
+    { name: t.nav.home, href: "/" },
+    ...(user?.role === "lawyer" ? [] : [{ name: t.nav.findLawyer, href: "/lawyers" }]),
+    { name: t.nav.legalResources, href: "/resources" },
+    { name: t.nav.newsInsights, href: "/news" },
+    { name: t.nav.aiAssistant, href: "/ai" },
   ];
 
   const checkAuth = async () => {
@@ -85,17 +87,6 @@ export default function Navbar() {
               </Link>
             ))}
 
-            {/* Quick Admin Portal Link if admin */}
-            {user?.role === "admin" && (
-              <Link
-                href="/admin"
-                className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 shadow-sm transition"
-              >
-                <Shield className="h-3.5 w-3.5" />
-                <span>Admin Panel</span>
-              </Link>
-            )}
-
             <div className="flex items-center space-x-3 ml-4 pl-4 border-l border-blue-900">
               {user ? (
                 <div className="flex items-center gap-3">
@@ -120,13 +111,13 @@ export default function Navbar() {
               ) : (
                 <>
                   <Link href="/auth/login" className="text-sm font-medium text-gray-200 hover:text-gold transition-colors">
-                    Login
+                    {t.nav.login}
                   </Link>
                   <Link
                     href="/auth/register"
                     className="bg-gold hover:bg-gold-light text-primary font-semibold px-4 py-2 rounded-md text-sm transition-colors shadow-sm"
                   >
-                    Get Started
+                    {t.nav.getStarted}
                   </Link>
                 </>
               )}
@@ -167,16 +158,6 @@ export default function Navbar() {
                 {link.name}
               </Link>
             ))}
-
-            {user?.role === "admin" && (
-              <Link
-                href="/admin"
-                onClick={() => setIsOpen(false)}
-                className="bg-amber-500 text-slate-950 font-bold block px-3 py-2 rounded-md text-base mt-2"
-              >
-                Admin Panel (Remove Lawyers & Edit Documents)
-              </Link>
-            )}
 
             <div className="pt-4 border-t border-blue-900 mt-2">
               {user ? (

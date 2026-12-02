@@ -4,12 +4,19 @@ import API_BASE from "@/lib/api";
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { 
-  ArrowLeft, Video, Phone, Paperclip, Send, Shield, Lock, FileText, 
+  ArrowLeft, Video, VideoOff, Phone, Paperclip, Send, Shield, Lock, FileText, 
   Download, Search, Check, CheckCheck, User, Calendar, 
   Clock, Mail, MapPin, X, Scale, Briefcase, Award, ShieldCheck, 
-  RefreshCw, ArrowRightLeft
+  RefreshCw, Mic, MicOff, PhoneOff, PhoneIncoming, AlertCircle
 } from "lucide-react";
 import { fetchAPI } from "@/lib/api";
+
+const RTC_CONFIG: RTCConfiguration = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+  ],
+};
 
 interface ChatAllotment {
   id: string; // conversation key e.g. "lawyer-1_client-2"
@@ -20,6 +27,7 @@ interface ChatAllotment {
   partnerEmail: string;
   partnerPhone: string;
   partnerAvatar: string;
+  partnerLocation?: string;
   matterSubject: string;
   specialization: string;
   consultationType: string;
@@ -28,6 +36,66 @@ interface ChatAllotment {
   status: string;
   barNumber?: string;
   rate?: number;
+  durationMinutes: number;
+  hasStarted: boolean;
+  isBeforeStart: boolean;
+  isTimeOver: boolean;
+  sessionExpiresAt?: string | null;
+  scheduledStartAt?: string | null;
+  scheduledEndAt?: string | null;
+  remainingSeconds: number;
+  startsInSeconds: number;
+}
+
+function formatCountdown(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hrs > 0) {
+    return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function isAllotmentBeforeStart(a: ChatAllotment, nowMs: number): boolean {
+  if (a.status === "completed") return false;
+  if (a.scheduledStartAt) {
+    return nowMs < new Date(a.scheduledStartAt).getTime();
+  }
+  return Boolean(a.isBeforeStart);
+}
+
+function computeStartsInSeconds(a: ChatAllotment, nowMs: number): number {
+  if (!isAllotmentBeforeStart(a, nowMs)) return 0;
+  if (a.scheduledStartAt) {
+    return Math.max(1, Math.ceil((new Date(a.scheduledStartAt).getTime() - nowMs) / 1000));
+  }
+  return Math.max(0, a.startsInSeconds || 0);
+}
+
+function isAllotmentExpired(a: ChatAllotment, nowMs: number): boolean {
+  if (a.isTimeOver || a.status === "completed") return true;
+  if (isAllotmentBeforeStart(a, nowMs)) return false;
+  if (a.scheduledEndAt) {
+    return nowMs >= new Date(a.scheduledEndAt).getTime();
+  }
+  if (a.hasStarted && a.sessionExpiresAt) {
+    return new Date(a.sessionExpiresAt).getTime() <= nowMs;
+  }
+  return false;
+}
+
+function computeRemainingSeconds(a: ChatAllotment, nowMs: number): number {
+  if (isAllotmentExpired(a, nowMs)) return 0;
+  if (isAllotmentBeforeStart(a, nowMs)) {
+    return Math.max(1, a.durationMinutes || 60) * 60;
+  }
+  const endRef = a.scheduledEndAt || a.sessionExpiresAt;
+  if (endRef) {
+    return Math.max(0, Math.ceil((new Date(endRef).getTime() - nowMs) / 1000));
+  }
+  return Math.max(1, a.durationMinutes || 60) * 60;
 }
 
 interface MessageItem {
@@ -42,156 +110,258 @@ interface MessageItem {
   attachment?: { name: string; size: string; type: string };
 }
 
-export default function BookedAllotmentSecureChat() {
-  // Current active persona: "lawyer" (Adv. Sarah Jenkins) or "client" (John Doe)
-  const [activePersona, setActivePersona] = useState<"lawyer" | "client">("lawyer");
-  const [currentUser, setCurrentUser] = useState<any>(null);
+function getInitials(name: string): string {
+  if (!name) return "U";
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
 
-  // Allotments loaded from live appointments (strictly booked consultations)
+export default function BookedAllotmentSecureChat() {
+  const [activePersona, setActivePersona] = useState<"lawyer" | "client">("client");
+  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+
+  // Allotments loaded strictly from live user consultations/chats
   const [allotments, setAllotments] = useState<ChatAllotment[]>([]);
-  const [selectedAllotmentId, setSelectedAllotmentId] = useState<string>("lawyer-1_client-2");
+  const [allotmentsLoading, setAllotmentsLoading] = useState(true);
+  const [selectedAllotmentId, setSelectedAllotmentId] = useState<string>("");
 
   // Messages loaded from shared backend (/api/messages)
   const [messages, setMessages] = useState<MessageItem[]>([]);
+  const [lastMsgByKey, setLastMsgByKey] = useState<Record<string, string>>({});
   const [inputText, setInputText] = useState("");
   const [sending, setSending] = useState(false);
   const [showProfileDrawer, setShowProfileDrawer] = useState(false);
 
+  // Live paid timer & WebRTC active/incoming call state
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [activeCall, setActiveCall] = useState<{
+    callId: string;
+    key: string;
+    appointmentId: number;
+    mode: "voice" | "video";
+    role: "caller" | "callee";
+    status: "ringing" | "connecting" | "connected";
+    muted: boolean;
+    cameraOff: boolean;
+    mediaWarning?: string;
+    partnerName: string;
+  } | null>(null);
+  const [incomingCall, setIncomingCall] = useState<{
+    id: string;
+    conversation_key: string;
+    appointment_id: number;
+    mode: "voice" | "video";
+    caller_name: string;
+    caller_role: "lawyer" | "client";
+    offer: RTCSessionDescriptionInit;
+  } | null>(null);
+  const [disconnectNotice, setDisconnectNotice] = useState<string>("");
+  const [warningModal, setWarningModal] = useState<{
+    type: "not_started" | "ending_soon" | "ended";
+    title: string;
+    message: string;
+    convId: string;
+  } | null>(null);
+  const shownWarningKeysRef = useRef<Set<string>>(new Set());
+
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const appliedIceCountRef = useRef<number>(0);
+  const appliedRemoteAnswerRef = useRef<boolean>(false);
+  const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const activeCallRef = useRef(activeCall);
+  activeCallRef.current = activeCall;
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // 1. Check logged-in user and determine initial persona
+  // 1. Check logged-in user and determine role automatically
   useEffect(() => {
     fetchAPI("/auth/me")
       .then((me) => {
         if (me) {
-          setCurrentUser(me);
-          if (me.role === "client") {
-            setActivePersona("client");
-          } else {
-            setActivePersona("lawyer");
+          if (me.role === "lawyer" && me.lawyer_profile && !me.lawyer_profile.is_verified) {
+            window.location.href = "/dashboard";
+            return;
           }
+          setCurrentUser(me);
+          setActivePersona(me.role === "lawyer" ? "lawyer" : "client");
         }
       })
-      .catch((e) => console.error(e));
+      .catch((e) => console.error(e))
+      .finally(() => setAuthLoading(false));
   }, []);
 
-  // 2. Fetch live booked appointments & construct strictly allotted chats
-  useEffect(() => {
-    const loadAllotments = async () => {
-      try {
-        const apps = await fetchAPI("/appointments/me");
-        if (apps && apps.length > 0) {
-          const mapped: ChatAllotment[] = apps.map((a: any) => {
-            const lawyerId = a.lawyer_id || (a.lawyer?.id || 1);
-            const clientId = a.client_id || (a.client?.id || 2);
-            const convKey = `lawyer-${lawyerId}_client-${clientId}`;
-
-            // If active persona is Lawyer, the chat partner is the Client
-            // If active persona is Client, the chat partner is the Lawyer
-            if (activePersona === "lawyer") {
-              return {
-                id: convKey,
-                appointmentId: a.id,
-                partnerId: clientId,
-                partnerName: a.client?.full_name || "John Doe",
-                partnerRole: "client" as const,
-                partnerEmail: a.client?.email || "john@example.com",
-                partnerPhone: a.client?.phone || "+1 555-019-2831",
-                partnerAvatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=150&auto=format&fit=crop",
-                matterSubject: a.brief_subject || "Commercial Lease & Breach of Contract Advisory",
-                specialization: a.specialization || "Commercial & Corporate Law",
-                consultationType: a.consultation_type || "Video Call",
-                date: a.date || "2026-11-04",
-                timeSlot: a.time_slot || "10:00 AM",
-                status: a.status || "confirmed"
-              };
-            } else {
-              return {
-                id: convKey,
-                appointmentId: a.id,
-                partnerId: lawyerId,
-                partnerName: a.lawyer?.full_name || "Adv. Sarah Jenkins",
-                partnerRole: "lawyer" as const,
-                partnerEmail: a.lawyer?.email || "sarah.jenkins@thelawgo.com",
-                partnerPhone: a.lawyer?.phone || "+1 212-555-0143",
-                partnerAvatar: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?q=80&w=150&auto=format&fit=crop",
-                matterSubject: a.brief_subject || "Child Custody & Agreement Review",
-                specialization: a.specialization || "Family & Marriage Law",
-                consultationType: a.consultation_type || "Video Call",
-                date: a.date || "2026-11-04",
-                timeSlot: a.time_slot || "10:00 AM",
-                status: a.status || "confirmed",
-                barNumber: "NY-984210",
-                rate: 150
-              };
-            }
-          });
-
-          setAllotments(mapped);
-          if (mapped.length > 0) {
-            setSelectedAllotmentId(mapped[0].id);
-          }
-        } else {
-          // Default confirmed allotment between Adv. Sarah Jenkins and John Doe
-          const defaultKey = "lawyer-1_client-2";
-          if (activePersona === "lawyer") {
-            setAllotments([
-              {
-                id: defaultKey,
-                appointmentId: 1,
-                partnerId: 2,
-                partnerName: "John Doe",
-                partnerRole: "client",
-                partnerEmail: "john@example.com",
-                partnerPhone: "+1 555-019-2831",
-                partnerAvatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=150&auto=format&fit=crop",
-                matterSubject: "Commercial Lease & Breach of Contract Advisory",
-                specialization: "Corporate & Contracts",
-                consultationType: "Video Call",
-                date: "2026-11-04",
-                timeSlot: "10:00 AM",
-                status: "confirmed"
-              }
-            ]);
-          } else {
-            setAllotments([
-              {
-                id: defaultKey,
-                appointmentId: 1,
-                partnerId: 1,
-                partnerName: "Adv. Sarah Jenkins",
-                partnerRole: "lawyer",
-                partnerEmail: "sarah.jenkins@thelawgo.com",
-                partnerPhone: "+1 212-555-0143",
-                partnerAvatar: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?q=80&w=150&auto=format&fit=crop",
-                matterSubject: "Commercial Lease & Contract Advisory",
-                specialization: "Family & Commercial Law",
-                consultationType: "Video Call",
-                date: "2026-11-04",
-                timeSlot: "10:00 AM",
-                status: "confirmed",
-                barNumber: "NY-984210",
-                rate: 150
-              }
-            ]);
-          }
-          setSelectedAllotmentId(defaultKey);
-        }
-      } catch (err) {
-        console.error("Failed to load booked allotments", err);
-      }
-    };
-
-    loadAllotments();
-  }, [activePersona]);
-
-  // 3. Fetch messages from shared server API (/api/messages)
-  const fetchMessages = async () => {
+  const loadAllotments = async (silent = false) => {
+    if (!currentUser) {
+      setAllotments([]);
+      setSelectedAllotmentId("");
+      setAllotmentsLoading(false);
+      return;
+    }
+    if (!silent) setAllotmentsLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/messages?conversation_key=${selectedAllotmentId}`);
-      if (res.ok) {
-        const data = await res.json();
+      const apps = await fetchAPI("/appointments/me");
+      if (apps && apps.length > 0) {
+        // Group paid appointments by conversation pair; prefer an active unexpired session
+        const bestByConvKey = new Map<string, any>();
+
+        for (const a of apps) {
+          if (a.status === "cancelled" || a.payment_status !== "paid") continue;
+          const lawyerId = a.lawyer_id || a.lawyer?.id;
+          const clientId = a.client_id || a.client?.id;
+          if (!lawyerId || !clientId) continue;
+
+          const convKey = `lawyer-${lawyerId}_client-${clientId}`;
+          const existing = bestByConvKey.get(convKey);
+          if (!existing) {
+            bestByConvKey.set(convKey, a);
+          } else {
+            const rank = (item: any) =>
+              item.is_open ? 3 : item.is_before_start ? 2 : 1;
+            const rExist = rank(existing);
+            const rCand = rank(a);
+            if (rCand > rExist || (rCand === rExist && a.id > existing.id)) {
+              bestByConvKey.set(convKey, a);
+            }
+          }
+        }
+
+        const mapped: ChatAllotment[] = [];
+        for (const [convKey, a] of bestByConvKey.entries()) {
+          const lawyerId = a.lawyer_id || a.lawyer?.id;
+          const clientId = a.client_id || a.client?.id;
+          const durationMinutes = Math.max(1, Number(a.duration_minutes) || 60);
+          const hasStarted = Boolean(a.has_started);
+          const isBeforeStart = Boolean(a.is_before_start);
+          const isTimeOver = Boolean(a.is_time_over || a.status === "completed");
+          const remainingSeconds =
+            typeof a.remaining_seconds === "number"
+              ? a.remaining_seconds
+              : isTimeOver
+              ? 0
+              : durationMinutes * 60;
+          const startsInSeconds = typeof a.starts_in_seconds === "number" ? a.starts_in_seconds : 0;
+
+          if (activePersona === "lawyer") {
+            if (!a.client?.full_name) continue;
+            mapped.push({
+              id: convKey,
+              appointmentId: a.id,
+              partnerId: clientId,
+              partnerName: a.client.full_name,
+              partnerRole: "client",
+              partnerEmail: a.client.email || "",
+              partnerPhone: a.client.phone || "",
+              partnerAvatar: a.client.avatar_url || "",
+              matterSubject: a.brief_subject || "Legal Consultation",
+              specialization: a.specialization || "Legal Advisory",
+              consultationType: a.consultation_type || "Video Call",
+              date: a.date || "",
+              timeSlot: a.time_slot || "",
+              status: a.status || "confirmed",
+              durationMinutes,
+              hasStarted,
+              isBeforeStart,
+              isTimeOver,
+              sessionExpiresAt: a.session_expires_at || null,
+              scheduledStartAt: a.scheduled_start_at || null,
+              scheduledEndAt: a.scheduled_end_at || null,
+              remainingSeconds,
+              startsInSeconds,
+            });
+          } else {
+            if (!a.lawyer?.full_name) continue;
+            mapped.push({
+              id: convKey,
+              appointmentId: a.id,
+              partnerId: lawyerId,
+              partnerName: a.lawyer.full_name,
+              partnerRole: "lawyer",
+              partnerEmail: a.lawyer.email || "",
+              partnerPhone: a.lawyer.phone || "",
+              partnerAvatar: a.lawyer.avatar_url || "",
+              partnerLocation: a.lawyer.location || "",
+              matterSubject: a.brief_subject || "Legal Consultation",
+              specialization: a.specialization || a.lawyer.specialization || "Legal Advisory",
+              consultationType: a.consultation_type || "Video Call",
+              date: a.date || "",
+              timeSlot: a.time_slot || "",
+              status: a.status || "confirmed",
+              barNumber: a.lawyer.bar_number || "",
+              rate: a.lawyer.fee_per_hour || 0,
+              durationMinutes,
+              hasStarted,
+              isBeforeStart,
+              isTimeOver,
+              sessionExpiresAt: a.session_expires_at || null,
+              scheduledStartAt: a.scheduled_start_at || null,
+              scheduledEndAt: a.scheduled_end_at || null,
+              remainingSeconds,
+              startsInSeconds,
+            });
+          }
+        }
+
+        setAllotments(mapped);
+        if (mapped.length > 0) {
+          setSelectedAllotmentId((prev) =>
+            prev && mapped.some((m) => m.id === prev) ? prev : mapped[0].id
+          );
+        } else {
+          setSelectedAllotmentId("");
+        }
+      } else {
+        setAllotments([]);
+        setSelectedAllotmentId("");
+      }
+    } catch (err) {
+      if (!silent) {
+        console.error("Failed to load booked allotments", err);
+        setAllotments([]);
+        setSelectedAllotmentId("");
+      }
+    } finally {
+      if (!silent) setAllotmentsLoading(false);
+    }
+  };
+
+  // 2. Fetch live booked consultations for ONLY the logged-in user (and poll every 5s)
+  useEffect(() => {
+    if (authLoading) return;
+    loadAllotments(false);
+    if (!currentUser) return;
+    const syncTimer = setInterval(() => loadAllotments(true), 5000);
+    return () => clearInterval(syncTimer);
+  }, [authLoading, currentUser, activePersona]);
+
+  // 1-second timer tick for live paid countdown & auto-disconnect
+  useEffect(() => {
+    const ticker = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(ticker);
+  }, []);
+
+  // 3. Fetch messages strictly for the selected conversation (and sidebar previews)
+  const fetchMessages = async () => {
+    if (!currentUser || !selectedAllotmentId) {
+      setMessages([]);
+      return;
+    }
+    try {
+      const data = await fetchAPI(`/messages?conversation_key=${encodeURIComponent(selectedAllotmentId)}`);
+      if (Array.isArray(data)) {
         setMessages(data);
+        if (data.length > 0) {
+          setLastMsgByKey((prev) => ({
+            ...prev,
+            [selectedAllotmentId]: data[data.length - 1].text,
+          }));
+        }
       }
     } catch (e) {
       console.error(e);
@@ -199,32 +369,714 @@ export default function BookedAllotmentSecureChat() {
   };
 
   useEffect(() => {
+    if (!selectedAllotmentId) {
+      setMessages([]);
+      return;
+    }
     fetchMessages();
-    // Poll every 2.5 seconds to pass messages live between both parties!
     const timer = setInterval(fetchMessages, 2500);
     return () => clearInterval(timer);
-  }, [selectedAllotmentId]);
+  }, [selectedAllotmentId, currentUser]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  const currentAllotment = allotments.find((a) => a.id === selectedAllotmentId) || null;
+  const currentBeforeStart = currentAllotment
+    ? isAllotmentBeforeStart(currentAllotment, nowMs)
+    : false;
+  const currentStartsInSeconds = currentAllotment
+    ? computeStartsInSeconds(currentAllotment, nowMs)
+    : 0;
+  const currentExpired = currentAllotment ? isAllotmentExpired(currentAllotment, nowMs) : false;
+  const currentLocked = currentBeforeStart || currentExpired;
+  const currentRemainingSeconds = currentAllotment
+    ? computeRemainingSeconds(currentAllotment, nowMs)
+    : 0;
+
+  const attachStreamsToElements = () => {
+    if (localVideoRef.current && localStreamRef.current) {
+      if (localVideoRef.current.srcObject !== localStreamRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+      }
+      localVideoRef.current.play().catch(() => {});
+    }
+    if (remoteVideoRef.current && remoteStreamRef.current) {
+      if (remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
+        remoteVideoRef.current.srcObject = remoteStreamRef.current;
+      }
+      remoteVideoRef.current.play().catch(() => {});
+    }
+    if (remoteAudioRef.current && remoteStreamRef.current) {
+      if (remoteAudioRef.current.srcObject !== remoteStreamRef.current) {
+        remoteAudioRef.current.srcObject = remoteStreamRef.current;
+      }
+      remoteAudioRef.current.play().catch(() => {});
+    }
+  };
+
+  useEffect(() => {
+    if (activeCall) {
+      attachStreamsToElements();
+    }
+  }, [activeCall]);
+
+  const teardownCall = async (notifyServer = true, expired = false) => {
+    const closingCall = activeCallRef.current;
+    if (pcRef.current) {
+      try {
+        pcRef.current.onicecandidate = null;
+        pcRef.current.ontrack = null;
+        pcRef.current.onconnectionstatechange = null;
+        pcRef.current.close();
+      } catch {
+        // ignore close error
+      }
+      pcRef.current = null;
+    }
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+    }
+    if (remoteStreamRef.current) {
+      remoteStreamRef.current.getTracks().forEach((t) => t.stop());
+      remoteStreamRef.current = null;
+    }
+    if (localVideoRef.current) localVideoRef.current.srcObject = null;
+    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
+    appliedIceCountRef.current = 0;
+    appliedRemoteAnswerRef.current = false;
+    pendingIceRef.current = [];
+    setActiveCall(null);
+
+    if (notifyServer && closingCall?.callId) {
+      try {
+        await fetchAPI("/calls", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "end",
+            call_id: closingCall.callId,
+            expired,
+          }),
+        });
+      } catch {
+        // ignore network errors during teardown
+      }
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      teardownCall(true, false);
+    };
+  }, []);
+
+  const acquireMediaStream = async (
+    mode: "voice" | "video"
+  ): Promise<{ stream: MediaStream | null; warning?: string }> => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      return {
+        stream: null,
+        warning: "Camera/microphone access requires a secure browser context (localhost or HTTPS).",
+      };
+    }
+
+    if (mode === "video") {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+        });
+        return { stream };
+      } catch {
+        try {
+          const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          return {
+            stream: audioOnly,
+            warning: "Camera unavailable — connected with microphone audio.",
+          };
+        } catch {
+          return {
+            stream: null,
+            warning: "Microphone/camera permission denied or no device detected (receive-only mode).",
+          };
+        }
+      }
+    }
+
+    try {
+      const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      return { stream: audioStream };
+    } catch {
+      return {
+        stream: null,
+        warning: "Microphone permission denied or no audio device detected (receive-only mode).",
+      };
+    }
+  };
+
+  const createConfiguredPeerConnection = (
+    mode: "voice" | "video",
+    localStream: MediaStream | null,
+    getCallId: () => string | undefined
+  ): RTCPeerConnection => {
+    const pc = new RTCPeerConnection(RTC_CONFIG);
+    const remoteStream = new MediaStream();
+    remoteStreamRef.current = remoteStream;
+
+    if (localStream) {
+      localStream.getTracks().forEach((track) => {
+        pc.addTrack(track, localStream);
+      });
+    }
+
+    // Ensure audio/video transceivers exist even if one peer joins receive-only without hardware
+    const hasAudioSender = pc.getSenders().some((s) => s.track?.kind === "audio");
+    if (!hasAudioSender) {
+      pc.addTransceiver("audio", { direction: "recvonly" });
+    }
+    if (mode === "video") {
+      const hasVideoSender = pc.getSenders().some((s) => s.track?.kind === "video");
+      if (!hasVideoSender) {
+        pc.addTransceiver("video", { direction: "recvonly" });
+      }
+    }
+
+    pc.ontrack = (event) => {
+      if (event.streams && event.streams[0]) {
+        event.streams[0].getTracks().forEach((track) => {
+          if (!remoteStream.getTracks().some((t) => t.id === track.id)) {
+            remoteStream.addTrack(track);
+          }
+        });
+      } else if (event.track) {
+        remoteStream.addTrack(event.track);
+      }
+      attachStreamsToElements();
+    };
+
+    pc.onicecandidate = (event) => {
+      if (!event.candidate) return;
+      const candJson = event.candidate.toJSON();
+      const callId = getCallId();
+      if (callId) {
+        fetchAPI("/calls", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "ice",
+            call_id: callId,
+            candidate: candJson,
+          }),
+        }).catch(() => {});
+      } else {
+        pendingIceRef.current.push(candJson);
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "connected") {
+        setActiveCall((prev) => (prev ? { ...prev, status: "connected" } : prev));
+      }
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
+        setActiveCall((prev) => (prev ? { ...prev, status: "connected" } : prev));
+      }
+    };
+
+    return pc;
+  };
+
+  // Poll WebRTC call signaling (incoming calls when idle; SDP answer + ICE candidates during active call)
+  useEffect(() => {
+    if (!currentUser) return;
+
+    const pollCalls = async () => {
+      const current = activeCallRef.current;
+      try {
+        if (!current) {
+          const data = await fetchAPI("/calls");
+          const incoming = data?.incoming;
+          if (incoming && incoming.offer) {
+            const matchingAllotment = allotments.find((a) => a.id === incoming.conversation_key);
+            if (!matchingAllotment || !isAllotmentExpired(matchingAllotment, Date.now())) {
+              setIncomingCall({
+                id: incoming.id,
+                conversation_key: incoming.conversation_key,
+                appointment_id: incoming.appointment_id,
+                mode: incoming.mode === "voice" ? "voice" : "video",
+                caller_name: incoming.caller_name || matchingAllotment?.partnerName || "Consultation Partner",
+                caller_role: incoming.caller_role === "lawyer" ? "lawyer" : "client",
+                offer: incoming.offer,
+              });
+            }
+          } else {
+            setIncomingCall(null);
+          }
+          return;
+        }
+
+        const data = await fetchAPI(`/calls?call_id=${encodeURIComponent(current.callId)}`);
+        const call = data?.call;
+        if (!call) return;
+
+        if (call.status === "expired") {
+          await teardownCall(false, true);
+          setDisconnectNotice(
+            `Call disconnected automatically: paid consultation time with ${current.partnerName} is over.`
+          );
+          loadAllotments(true);
+          return;
+        }
+
+        if (call.status === "rejected") {
+          await teardownCall(false, false);
+          setDisconnectNotice(`${current.partnerName} declined the ${current.mode} call.`);
+          return;
+        }
+
+        if (call.status === "ended") {
+          await teardownCall(false, false);
+          setDisconnectNotice(`${current.partnerName} ended the call.`);
+          return;
+        }
+
+        const pc = pcRef.current;
+        if (!pc) return;
+
+        if (
+          current.role === "caller" &&
+          call.status === "accepted" &&
+          call.answer &&
+          !appliedRemoteAnswerRef.current
+        ) {
+          appliedRemoteAnswerRef.current = true;
+          await pc.setRemoteDescription(new RTCSessionDescription(call.answer));
+          setActiveCall((prev) =>
+            prev && prev.callId === current.callId ? { ...prev, status: "connecting" } : prev
+          );
+        }
+
+        const remoteCandidates =
+          current.role === "caller" ? call.callee_candidates || [] : call.caller_candidates || [];
+        if (remoteCandidates.length > appliedIceCountRef.current && pc.remoteDescription) {
+          for (let i = appliedIceCountRef.current; i < remoteCandidates.length; i++) {
+            try {
+              await pc.addIceCandidate(new RTCIceCandidate(remoteCandidates[i]));
+            } catch {
+              // ignore late/duplicate ICE candidates
+            }
+          }
+          appliedIceCountRef.current = remoteCandidates.length;
+        }
+      } catch {
+        // ignore transient polling failures
+      }
+    };
+
+    pollCalls();
+    const intervalMs = activeCall ? 700 : 1500;
+    const id = setInterval(pollCalls, intervalMs);
+    return () => clearInterval(id);
+  }, [currentUser, allotments, Boolean(activeCall)]);
+
+  // Auto-disconnect call, lock chat, and pop up warning modals for early access, low time, or session ended
+  useEffect(() => {
+    if (!currentAllotment) return;
+
+    if (currentBeforeStart) {
+      if (activeCall && activeCall.key === currentAllotment.id) {
+        teardownCall(true, false);
+      }
+      const warnKey = `${currentAllotment.appointmentId}-not_started`;
+      if (!shownWarningKeysRef.current.has(warnKey)) {
+        shownWarningKeysRef.current.add(warnKey);
+        setWarningModal({
+          type: "not_started",
+          convId: currentAllotment.id,
+          title: "Consultation Has Not Opened Yet",
+          message: `Your session with ${currentAllotment.partnerName} is scheduled for ${currentAllotment.date} at ${currentAllotment.timeSlot}. Chat, voice calls, and video calls open only at your valid scheduled time.`,
+        });
+      }
+      return;
+    }
+
+    if (currentExpired) {
+      if (activeCall && activeCall.key === currentAllotment.id) {
+        teardownCall(true, true);
+        setDisconnectNotice(
+          `Call disconnected automatically: consultation time with ${currentAllotment.partnerName} has ended.`
+        );
+      }
+      const endedKey = `${currentAllotment.appointmentId}-ended`;
+      if (!shownWarningKeysRef.current.has(endedKey)) {
+        shownWarningKeysRef.current.add(endedKey);
+        setWarningModal({
+          type: "ended",
+          convId: currentAllotment.id,
+          title: "Consultation Time Ended",
+          message: `Your paid consultation time with ${currentAllotment.partnerName} is over. Calls have been disconnected and chat messaging is now stopped.`,
+        });
+      }
+      if (!currentAllotment.isTimeOver) {
+        loadAllotments(true);
+      }
+      return;
+    }
+
+    // Active window: warn once when <= 60 seconds remain
+    if (currentRemainingSeconds > 0 && currentRemainingSeconds <= 60) {
+      const lowKey = `${currentAllotment.appointmentId}-ending_soon`;
+      if (!shownWarningKeysRef.current.has(lowKey)) {
+        shownWarningKeysRef.current.add(lowKey);
+        setWarningModal({
+          type: "ending_soon",
+          convId: currentAllotment.id,
+          title: "Consultation Ending Soon",
+          message: `Less than 1 minute (${formatCountdown(currentRemainingSeconds)}) remains with ${currentAllotment.partnerName}. Everything will stop automatically when the timer reaches 00:00.`,
+        });
+      }
+    }
+  }, [currentAllotment, currentBeforeStart, currentExpired, currentRemainingSeconds, activeCall]);
+
+  // Clear disconnect banner and dismiss unrelated warning modals when switching to an active open chat
+  useEffect(() => {
+    if (currentAllotment && !currentExpired && !currentBeforeStart) {
+      setDisconnectNotice("");
+      setWarningModal((prev) =>
+        prev && (prev.convId !== selectedAllotmentId || prev.type !== "ending_soon") ? null : prev
+      );
+    }
+  }, [selectedAllotmentId, currentExpired, currentBeforeStart]);
+
+  const startPaidSession = async (allotment: ChatAllotment): Promise<boolean> => {
+    try {
+      const sessionData = await fetchAPI(`/appointments/${allotment.appointmentId}/session`, {
+        method: "POST",
+        body: JSON.stringify({ action: "start" }),
+      });
+      if (sessionData) {
+        setAllotments((prev) =>
+          prev.map((item) =>
+            item.id === allotment.id
+              ? {
+                  ...item,
+                  hasStarted: Boolean(sessionData.has_started),
+                  isTimeOver: Boolean(sessionData.is_time_over),
+                  sessionExpiresAt: sessionData.session_expires_at || item.sessionExpiresAt,
+                  remainingSeconds:
+                    typeof sessionData.remaining_seconds === "number"
+                      ? sessionData.remaining_seconds
+                      : item.remainingSeconds,
+                  status: sessionData.status || item.status,
+                }
+              : item
+          )
+        );
+        return !sessionData.is_time_over;
+      }
+      return true;
+    } catch (err: any) {
+      const msg = err?.message || "Your paid consultation time is over.";
+      setDisconnectNotice(msg);
+      setAllotments((prev) =>
+        prev.map((item) =>
+          item.id === allotment.id ? { ...item, isTimeOver: true, remainingSeconds: 0 } : item
+        )
+      );
+      return false;
+    }
+  };
+
+  const handleStartCall = async (mode: "voice" | "video") => {
+    if (!currentAllotment) return;
+    if (currentBeforeStart) {
+      setWarningModal({
+        type: "not_started",
+        convId: currentAllotment.id,
+        title: "Consultation Has Not Opened Yet",
+        message: `Your ${mode} call with ${currentAllotment.partnerName} can only start on ${currentAllotment.date} at ${currentAllotment.timeSlot}.`,
+      });
+      return;
+    }
+    if (currentExpired) {
+      setDisconnectNotice(
+        `Cannot start ${mode} call: your paid consultation time with ${currentAllotment.partnerName} is over.`
+      );
+      setWarningModal({
+        type: "ended",
+        convId: currentAllotment.id,
+        title: "Consultation Time Ended",
+        message: `Paid consultation time with ${currentAllotment.partnerName} has ended. Please pay & book a new session to place another call.`,
+      });
+      return;
+    }
+
+    await teardownCall(true, false);
+    const allowed = await startPaidSession(currentAllotment);
+    if (!allowed) return;
+
+    setDisconnectNotice("");
+    const { stream, warning } = await acquireMediaStream(mode);
+    localStreamRef.current = stream;
+
+    let activeCallId: string | undefined;
+    const pc = createConfiguredPeerConnection(mode, stream, () => activeCallId);
+    pcRef.current = pc;
+
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      const res = await fetchAPI("/calls", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "initiate",
+          conversation_key: currentAllotment.id,
+          appointment_id: currentAllotment.appointmentId,
+          mode,
+          offer: pc.localDescription?.toJSON() || offer,
+        }),
+      });
+
+      if (!res?.call?.id) {
+        await teardownCall(false, false);
+        setDisconnectNotice("Could not initiate call. Please try again.");
+        return;
+      }
+
+      activeCallId = res.call.id;
+      if (pendingIceRef.current.length > 0) {
+        const queued = pendingIceRef.current.splice(0, pendingIceRef.current.length);
+        for (const cand of queued) {
+          fetchAPI("/calls", {
+            method: "POST",
+            body: JSON.stringify({
+              action: "ice",
+              call_id: activeCallId,
+              candidate: cand,
+            }),
+          }).catch(() => {});
+        }
+      }
+      if (res.session) {
+        setAllotments((prev) =>
+          prev.map((item) =>
+            item.id === currentAllotment.id
+              ? {
+                  ...item,
+                  hasStarted: Boolean(res.session.has_started),
+                  isTimeOver: Boolean(res.session.is_time_over),
+                  sessionExpiresAt: res.session.session_expires_at || item.sessionExpiresAt,
+                  remainingSeconds:
+                    typeof res.session.remaining_seconds === "number"
+                      ? res.session.remaining_seconds
+                      : item.remainingSeconds,
+                }
+              : item
+          )
+        );
+      }
+
+      setActiveCall({
+        callId: res.call.id,
+        key: currentAllotment.id,
+        appointmentId: currentAllotment.appointmentId,
+        mode,
+        role: "caller",
+        status: "ringing",
+        muted: false,
+        cameraOff: mode !== "video" || !(stream && stream.getVideoTracks().length > 0),
+        mediaWarning: warning,
+        partnerName: currentAllotment.partnerName,
+      });
+    } catch (err: any) {
+      await teardownCall(false, false);
+      const msg = err?.message || "Failed to place call.";
+      setDisconnectNotice(msg);
+      if (msg.toLowerCase().includes("time") || msg.toLowerCase().includes("expired")) {
+        loadAllotments(true);
+      }
+    }
+  };
+
+  const handleAcceptIncomingCall = async () => {
+    if (!incomingCall) return;
+    const callToAccept = incomingCall;
+    setIncomingCall(null);
+    setSelectedAllotmentId(callToAccept.conversation_key);
+
+    await teardownCall(true, false);
+    const { stream, warning } = await acquireMediaStream(callToAccept.mode);
+    localStreamRef.current = stream;
+
+    let activeCallId: string | undefined = callToAccept.id;
+    const pc = createConfiguredPeerConnection(callToAccept.mode, stream, () => activeCallId);
+    pcRef.current = pc;
+
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(callToAccept.offer));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+
+      const res = await fetchAPI("/calls", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "answer",
+          call_id: callToAccept.id,
+          answer: pc.localDescription?.toJSON() || answer,
+        }),
+      });
+
+      const updatedCall = res?.call;
+      if (updatedCall?.caller_candidates?.length) {
+        for (const cand of updatedCall.caller_candidates) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(cand));
+          } catch {
+            // ignore candidate error
+          }
+        }
+        appliedIceCountRef.current = updatedCall.caller_candidates.length;
+      }
+
+      setDisconnectNotice("");
+      setActiveCall({
+        callId: callToAccept.id,
+        key: callToAccept.conversation_key,
+        appointmentId: callToAccept.appointment_id,
+        mode: callToAccept.mode,
+        role: "callee",
+        status: "connecting",
+        muted: false,
+        cameraOff: callToAccept.mode !== "video" || !(stream && stream.getVideoTracks().length > 0),
+        mediaWarning: warning,
+        partnerName: callToAccept.caller_name,
+      });
+    } catch (err: any) {
+      await teardownCall(false, false);
+      setDisconnectNotice(err?.message || "Failed to accept incoming call.");
+    }
+  };
+
+  const handleRejectIncomingCall = async () => {
+    if (!incomingCall) return;
+    const id = incomingCall.id;
+    setIncomingCall(null);
+    try {
+      await fetchAPI("/calls", {
+        method: "POST",
+        body: JSON.stringify({ action: "reject", call_id: id }),
+      });
+    } catch {
+      // ignore reject errors
+    }
+  };
+
+  const handleToggleMute = () => {
+    setActiveCall((prev) => {
+      if (!prev) return prev;
+      const nextMuted = !prev.muted;
+      if (localStreamRef.current) {
+        localStreamRef.current.getAudioTracks().forEach((track) => {
+          track.enabled = !nextMuted;
+        });
+      }
+      return { ...prev, muted: nextMuted };
+    });
+  };
+
+  const handleToggleCamera = () => {
+    setActiveCall((prev) => {
+      if (!prev || prev.mode !== "video") return prev;
+      const nextOff = !prev.cameraOff;
+      if (localStreamRef.current) {
+        localStreamRef.current.getVideoTracks().forEach((track) => {
+          track.enabled = !nextOff;
+        });
+      }
+      return { ...prev, cameraOff: nextOff };
+    });
+  };
+
+  const handleEndCallOnly = async () => {
+    await teardownCall(true, false);
+  };
+
+  const handleEndPaidSession = async () => {
+    if (!currentAllotment) return;
+    await teardownCall(true, true);
+    try {
+      await fetchAPI(`/appointments/${currentAllotment.appointmentId}/session`, {
+        method: "POST",
+        body: JSON.stringify({ action: "end" }),
+      });
+    } catch (err) {
+      console.error("Failed to end session cleanly", err);
+    }
+    setAllotments((prev) =>
+      prev.map((item) =>
+        item.id === currentAllotment.id
+          ? {
+              ...item,
+              hasStarted: true,
+              isTimeOver: true,
+              status: "completed",
+              sessionExpiresAt: new Date().toISOString(),
+              remainingSeconds: 0,
+            }
+          : item
+      )
+    );
+    setDisconnectNotice(
+      `Consultation time ended. Call disconnected and chat with ${currentAllotment.partnerName} is now disabled.`
+    );
+    shownWarningKeysRef.current.add(`${currentAllotment.appointmentId}-ended`);
+    setWarningModal({
+      type: "ended",
+      convId: currentAllotment.id,
+      title: "Consultation Time Ended",
+      message: `Consultation time with ${currentAllotment.partnerName} has ended. Calls have been disconnected and chat messaging is now stopped.`,
+    });
+  };
+
   // 4. Send Message to the shared server store
   const handleSendMessage = async (e?: React.FormEvent, customText?: string) => {
     if (e) e.preventDefault();
     const textToSend = customText || inputText;
-    if (!textToSend.trim() || sending) return;
+    if (!textToSend.trim() || sending || !selectedAllotmentId || !currentAllotment) return;
+    if (currentBeforeStart) {
+      setWarningModal({
+        type: "not_started",
+        convId: currentAllotment.id,
+        title: "Consultation Has Not Opened Yet",
+        message: `Chat with ${currentAllotment.partnerName} opens on ${currentAllotment.date} at ${currentAllotment.timeSlot}.`,
+      });
+      return;
+    }
+    if (currentExpired) {
+      setDisconnectNotice("Chat disabled because paid consultation time is over.");
+      setWarningModal({
+        type: "ended",
+        convId: currentAllotment.id,
+        title: "Consultation Time Ended",
+        message: `Paid consultation time with ${currentAllotment.partnerName} is over. Messaging and calling are disabled.`,
+      });
+      return;
+    }
 
     setSending(true);
     setInputText("");
 
-    const senderName = activePersona === "lawyer" ? "Adv. Sarah Jenkins" : "John Doe";
-    const appointmentId = currentAllotment?.appointmentId || 1;
+    const senderName = currentUser?.full_name || "User";
+    const appointmentId = currentAllotment.appointmentId;
 
     try {
-      const res = await fetch(`${API_BASE}/api/messages`, {
+      const newMsg = await fetchAPI("/messages", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           conversation_key: selectedAllotmentId,
           appointment_id: appointmentId,
@@ -234,18 +1086,71 @@ export default function BookedAllotmentSecureChat() {
         }),
       });
 
-      if (res.ok) {
-        const newMsg = await res.json();
+      if (newMsg) {
         setMessages((prev) => [...prev, newMsg]);
+        setLastMsgByKey((prev) => ({
+          ...prev,
+          [selectedAllotmentId]: newMsg.text,
+        }));
+        if (!currentAllotment.hasStarted) {
+          loadAllotments(true);
+        }
       }
-    } catch (err) {
-      console.error("Error sending message", err);
+    } catch (err: any) {
+      const msg = err?.message || "Failed to send message";
+      if (msg.toLowerCase().includes("time") || msg.toLowerCase().includes("expired")) {
+        setActiveCall(null);
+        setDisconnectNotice(msg);
+        setAllotments((prev) =>
+          prev.map((item) =>
+            item.id === currentAllotment.id
+              ? { ...item, isTimeOver: true, remainingSeconds: 0 }
+              : item
+          )
+        );
+      } else {
+        setInputText(textToSend);
+        setDisconnectNotice(msg);
+      }
     } finally {
       setSending(false);
     }
   };
 
-  const currentAllotment = allotments.find((a) => a.id === selectedAllotmentId) || allotments[0];
+  const myAvatarUrl = currentUser?.lawyer_profile?.avatar_url || currentUser?.avatar_url || "";
+
+  if (authLoading) {
+    return (
+      <div className="h-full w-full bg-[#111b21] text-slate-100 flex items-center justify-center">
+        <div className="text-center">
+          <div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+          <p className="text-xs text-gray-400">Loading encrypted communications...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <div className="h-full w-full bg-[#111b21] text-slate-100 flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-[#202c33] border border-[#2a3942] rounded-2xl p-8 text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center mx-auto border border-emerald-500/30">
+            <Lock className="h-7 w-7" />
+          </div>
+          <h2 className="text-xl font-bold text-white">Sign In Required</h2>
+          <p className="text-xs text-gray-300 leading-relaxed">
+            Please log in with your registered client or practitioner account to view your active WhatsApp consultations.
+          </p>
+          <Link
+            href="/auth/login"
+            className="inline-block w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold text-xs rounded-xl transition"
+          >
+            Sign In to Continue
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="h-full w-full bg-[#111b21] text-slate-100 flex flex-col md:flex-row overflow-hidden font-sans select-none">
@@ -264,33 +1169,24 @@ export default function BookedAllotmentSecureChat() {
               <ArrowLeft className="h-5 w-5" />
             </Link>
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-full bg-primary text-gold border border-gold/40 flex items-center justify-center font-bold text-sm shadow-sm">
-                {activePersona === "lawyer" ? "SJ" : "JD"}
+              <div className="w-10 h-10 rounded-full bg-primary text-gold border border-gold/40 flex items-center justify-center font-bold text-sm shadow-sm overflow-hidden shrink-0">
+                {myAvatarUrl ? (
+                  <img src={myAvatarUrl} alt={currentUser.full_name} className="w-full h-full object-cover" />
+                ) : (
+                  getInitials(currentUser?.full_name || (activePersona === "lawyer" ? "Advocate" : "Client"))
+                )}
               </div>
               <div>
                 <h2 className="font-semibold text-sm text-slate-100 leading-tight">
-                  {activePersona === "lawyer" ? "Adv. Sarah Jenkins" : "John Doe"}
+                  {currentUser?.full_name || (activePersona === "lawyer" ? "Advocate Portal" : "Client Portal")}
                 </h2>
                 <span className="text-[11px] text-emerald-400 font-medium flex items-center gap-1">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-pulse"></span>
-                  {activePersona === "lawyer" ? "Practitioner View" : "Client View"}
+                  {activePersona === "lawyer" ? "Verified Practitioner" : "Verified Client"}
                 </span>
               </div>
             </div>
           </div>
-
-          {/* Quick Persona Switcher Button (Allows instant switching to verify conversation from both ends!) */}
-          <button
-            onClick={() => {
-              const next = activePersona === "lawyer" ? "client" : "lawyer";
-              setActivePersona(next);
-            }}
-            className="text-[11px] bg-[#111b21] hover:bg-[#2a3942] text-gold border border-gold/40 px-2.5 py-1.5 rounded-lg font-bold transition flex items-center gap-1.5 shadow-xs"
-            title="Switch between Lawyer and Client views to see the message sent & received live!"
-          >
-            <ArrowRightLeft className="h-3.5 w-3.5" />
-            <span>Switch to {activePersona === "lawyer" ? "Client View" : "Lawyer View"}</span>
-          </button>
         </div>
 
         {/* Section Notice: Strictly Booked Consultations Only */}
@@ -299,8 +1195,8 @@ export default function BookedAllotmentSecureChat() {
             <ShieldCheck className="h-4 w-4 text-gold shrink-0" />
             <span>
               {activePersona === "lawyer"
-                ? `Booked Client Consultations (${allotments.length})`
-                : `Booked Attorney Consultations (${allotments.length})`}
+                ? `Active Client Chats (${allotments.length})`
+                : `Active Attorney Chats (${allotments.length})`}
             </span>
           </div>
           <button 
@@ -312,64 +1208,108 @@ export default function BookedAllotmentSecureChat() {
           </button>
         </div>
 
-        {/* Allotted Contacts List (NO UNBOOKED/RANDOM PROFILES) */}
+        {/* Allotted Contacts List (Strictly the user's real conversations only) */}
         <div className="flex-1 overflow-y-auto divide-y divide-[#202c33]/50">
-          {allotments.map((allotment) => {
-            const isSelected = allotment.id === selectedAllotmentId;
-            const lastMsg = messages.length > 0 ? messages[messages.length - 1].text : "Consultation allotment confirmed.";
+          {allotmentsLoading ? (
+            <div className="p-8 text-center text-xs text-gray-400">Loading your conversations...</div>
+          ) : allotments.length === 0 ? (
+            <div className="p-8 text-center space-y-3">
+              <div className="w-12 h-12 rounded-full bg-[#202c33] text-gray-400 flex items-center justify-center mx-auto border border-[#2a3942]">
+                <Lock className="h-5 w-5" />
+              </div>
+              <p className="text-sm font-semibold text-slate-200">No active chats yet</p>
+              <p className="text-xs text-gray-400 leading-relaxed">
+                {activePersona === "lawyer"
+                  ? "Client conversations will appear here once a client books a consultation with you or you schedule one from your dashboard."
+                  : "Only attorneys you have booked a consultation with appear here."}
+              </p>
+              {activePersona !== "lawyer" && (
+                <Link
+                  href="/lawyers"
+                  className="inline-block mt-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold text-xs rounded-lg transition"
+                >
+                  Find & Book a Lawyer
+                </Link>
+              )}
+            </div>
+          ) : (
+            allotments.map((allotment) => {
+              const isSelected = allotment.id === selectedAllotmentId;
+              const lastMsg =
+                lastMsgByKey[allotment.id] ||
+                (isSelected && messages.length > 0
+                  ? messages[messages.length - 1].text
+                  : "Consultation allotment confirmed.");
 
-            return (
-              <div 
-                key={allotment.id}
-                onClick={() => setSelectedAllotmentId(allotment.id)}
-                className={`flex items-center gap-3 px-4 py-3.5 cursor-pointer transition-colors select-none ${
-                  isSelected ? "bg-[#2a3942]" : "hover:bg-[#202c33]"
-                }`}
-              >
-                {/* Avatar with Status */}
-                <div className="relative shrink-0">
-                  <img 
-                    src={allotment.partnerAvatar} 
-                    alt={allotment.partnerName} 
-                    className="w-12 h-12 rounded-full object-cover border-2 border-emerald-500/80"
-                  />
-                  <div className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-emerald-500 border-2 border-[#111b21] rounded-full"></div>
-                </div>
+              return (
+                <div 
+                  key={allotment.id}
+                  onClick={() => setSelectedAllotmentId(allotment.id)}
+                  className={`flex items-center gap-3 px-4 py-3.5 cursor-pointer transition-colors select-none ${
+                    isSelected ? "bg-[#2a3942]" : "hover:bg-[#202c33]"
+                  }`}
+                >
+                  {/* Avatar with Status (only show photo if user uploaded one) */}
+                  <div className="relative shrink-0">
+                    {allotment.partnerAvatar ? (
+                      <img 
+                        src={allotment.partnerAvatar} 
+                        alt={allotment.partnerName} 
+                        className="w-12 h-12 rounded-full object-cover border-2 border-emerald-500/80"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-full bg-[#2a3942] text-emerald-300 border-2 border-emerald-500/60 flex items-center justify-center font-bold text-sm">
+                        {getInitials(allotment.partnerName)}
+                      </div>
+                    )}
+                    <div className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-emerald-500 border-2 border-[#111b21] rounded-full"></div>
+                  </div>
 
-                {/* Details snippet */}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 truncate">
-                      <h3 className="font-semibold text-sm text-slate-100 truncate">
-                        {allotment.partnerName}
-                      </h3>
-                      {/* Explicit Role Tag */}
-                      <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded shrink-0 border ${
-                        allotment.partnerRole === "lawyer"
-                          ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
-                          : "bg-blue-500/20 text-blue-300 border-blue-500/40"
+                  {/* Details snippet */}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 truncate">
+                        <h3 className="font-semibold text-sm text-slate-100 truncate">
+                          {allotment.partnerName}
+                        </h3>
+                        {/* Explicit Role Tag */}
+                        <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded shrink-0 border ${
+                          allotment.partnerRole === "lawyer"
+                            ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                            : "bg-blue-500/20 text-blue-300 border-blue-500/40"
+                        }`}>
+                          {allotment.partnerRole === "lawyer" ? "Attorney" : "Booked Client"}
+                        </span>
+                      </div>
+                      <span className={`text-[10px] font-semibold shrink-0 ${
+                        isAllotmentExpired(allotment, nowMs)
+                          ? "text-rose-400"
+                          : isAllotmentBeforeStart(allotment, nowMs)
+                          ? "text-amber-300"
+                          : "text-emerald-400"
                       }`}>
-                        {allotment.partnerRole === "lawyer" ? "Attorney" : "Booked Client"}
+                        {isAllotmentExpired(allotment, nowMs)
+                          ? "Time Over"
+                          : isAllotmentBeforeStart(allotment, nowMs)
+                          ? `Opens ${allotment.timeSlot}`
+                          : formatCountdown(computeRemainingSeconds(allotment, nowMs))}
                       </span>
                     </div>
-                    <span className="text-[10px] text-emerald-400 font-semibold shrink-0">
-                      Confirmed
-                    </span>
-                  </div>
 
-                  <p className="text-xs text-gray-400 truncate mt-1">
-                    {lastMsg}
-                  </p>
+                    <p className="text-xs text-gray-400 truncate mt-1">
+                      {lastMsg}
+                    </p>
 
-                  <div className="flex items-center gap-2 mt-1.5 text-[10px] text-gray-400">
-                    <span className="px-2 py-0.5 rounded-full bg-[#111b21] border border-[#2a3942] truncate max-w-[210px]">
-                      {allotment.matterSubject}
-                    </span>
+                    <div className="flex items-center gap-2 mt-1.5 text-[10px] text-gray-400">
+                      <span className="px-2 py-0.5 rounded-full bg-[#111b21] border border-[#2a3942] truncate max-w-[210px]">
+                        {allotment.matterSubject}
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
 
         {/* Bottom Banner */}
@@ -383,234 +1323,561 @@ export default function BookedAllotmentSecureChat() {
 
       {/* ================= RIGHT MAIN (WHATSAPP CHAT CONVERSATION) ================= */}
       <main className="flex-1 flex flex-col h-full bg-[#0b141a] relative overflow-hidden">
-        
-        {/* WhatsApp Top Header Bar */}
-        <header className="bg-[#202c33] px-4 py-3 flex items-center justify-between border-b border-[#2a3942] shrink-0 z-10 shadow-xs">
-          {currentAllotment ? (
-            <div 
-              onClick={() => setShowProfileDrawer(!showProfileDrawer)}
-              className="flex items-center gap-3 cursor-pointer group"
-              title="Click to view full allotment details"
-            >
-              <div className="relative shrink-0">
-                <img 
-                  src={currentAllotment.partnerAvatar} 
-                  alt={currentAllotment.partnerName} 
-                  className="w-10 h-10 rounded-full object-cover border-2 border-emerald-500 group-hover:ring-2 group-hover:ring-emerald-400 transition"
-                />
-                <div className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-[#202c33] rounded-full"></div>
+        {!currentAllotment ? (
+          <div className="flex-1 flex items-center justify-center p-6 text-center">
+            <div className="max-w-md space-y-4">
+              <div className="w-16 h-16 rounded-2xl bg-[#202c33] border border-[#2a3942] text-emerald-400 flex items-center justify-center mx-auto">
+                <Lock className="h-8 w-8" />
               </div>
-
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="font-bold text-slate-100 text-base leading-tight group-hover:text-emerald-400 transition">
-                    {currentAllotment.partnerName}
-                  </h2>
-                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase border ${
-                    currentAllotment.partnerRole === "lawyer"
-                      ? "bg-amber-950/80 text-amber-300 border-amber-800"
-                      : "bg-blue-950/80 text-blue-300 border-blue-800"
-                  }`}>
-                    {currentAllotment.partnerRole === "lawyer" ? "Verified Attorney" : "Booked Client"}
-                  </span>
-                </div>
-                <p className="text-xs text-gray-400 group-hover:text-gray-200 transition flex items-center gap-1 mt-0.5">
-                  <span className="truncate max-w-[320px]">{currentAllotment.matterSubject}</span>
-                  <span className="text-emerald-400 text-[10px] underline ml-1 font-medium">
-                    • Details
-                  </span>
-                </p>
+              <h2 className="text-xl font-bold text-slate-100">
+                Direct Encrypted Legal Messaging
+              </h2>
+              <p className="text-xs text-gray-400 leading-relaxed">
+                {activePersona === "lawyer"
+                  ? "No client consultation chats are active yet. Once a client books a session with you, your direct chat channel will appear automatically."
+                  : "You don't have any active attorney chats yet. Book a consultation with a verified attorney to open a private chat."}
+              </p>
+              <div className="flex items-center justify-center gap-3 pt-2">
+                <Link
+                  href="/dashboard"
+                  className="px-4 py-2 rounded-xl bg-[#202c33] hover:bg-[#2a3942] text-gray-200 text-xs font-semibold border border-[#2a3942] transition"
+                >
+                  Back to Dashboard
+                </Link>
+                {activePersona !== "lawyer" && (
+                  <Link
+                    href="/lawyers"
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-slate-950 text-xs font-bold transition"
+                  >
+                    Browse Verified Lawyers
+                  </Link>
+                )}
               </div>
             </div>
-          ) : (
-            <div className="text-sm font-semibold text-gray-400">Loading Allotment...</div>
-          )}
-
-          {/* Action buttons */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <button 
-              onClick={() => alert(`Starting encrypted voice call with ${currentAllotment?.partnerName} (${currentAllotment?.partnerPhone})...`)}
-              className="p-2.5 text-gray-300 hover:text-white hover:bg-[#2a3942] rounded-full transition"
-              title="Encrypted Voice Call"
-            >
-              <Phone className="h-4 w-4" />
-            </button>
-
-            <button 
-              onClick={() => alert(`Launching verified video consultation for: ${currentAllotment?.matterSubject}`)}
-              className="p-2.5 text-gray-300 hover:text-white hover:bg-[#2a3942] rounded-full transition"
-              title="Encrypted Video Call"
-            >
-              <Video className="h-4 w-4" />
-            </button>
-
-            <button 
-              onClick={() => setShowProfileDrawer(!showProfileDrawer)}
-              className={`p-2.5 rounded-full transition ${showProfileDrawer ? 'bg-emerald-600 text-slate-950' : 'text-gray-300 hover:text-white hover:bg-[#2a3942]'}`}
-              title="Toggle Allotment Profile Drawer"
-            >
-              <User className="h-4 w-4" />
-            </button>
           </div>
-        </header>
-
-        {/* Live Messages Area with WhatsApp Patterned Background */}
-        <div 
-          className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4"
-          style={{
-            backgroundImage: `radial-gradient(#1f2c34 1px, transparent 1px)`,
-            backgroundSize: "24px 24px"
-          }}
-        >
-          {/* Privilege & Allotment Safeguard Banner */}
-          <div className="max-w-md mx-auto text-center my-1">
-            <span className="bg-[#182229] border border-[#222e35] text-amber-300 text-[11px] font-medium px-4 py-1.5 rounded-lg inline-flex items-center gap-1.5 shadow-sm">
-              <Lock className="h-3 w-3 text-gold" />
-              Direct Attorney-Client Communication • Privileged & Encrypted
-            </span>
-          </div>
-
-          <div className="text-center my-2">
-            <span className="bg-[#182229] text-gray-400 text-[10px] font-semibold uppercase tracking-wider px-3 py-1 rounded-md shadow-xs">
-              Live Session
-            </span>
-          </div>
-
-          {/* Render Real Synchronized Messages */}
-          {messages.map((msg) => {
-            // Outgoing if the sender_role matches the active persona!
-            // i.e. When activePersona is 'lawyer' and sender_role is 'lawyer' -> it's my sent message (right).
-            // When activePersona is 'client' and sender_role is 'client' -> it's my sent message (right).
-            const isOutgoing = msg.sender_role === activePersona;
-
-            return (
+        ) : (
+          <>
+            {/* WhatsApp Top Header Bar */}
+            <header className="bg-[#202c33] px-4 py-3 flex items-center justify-between border-b border-[#2a3942] shrink-0 z-10 shadow-xs">
               <div 
-                key={msg.id} 
-                className={`flex ${isOutgoing ? "justify-end" : "justify-start"} items-end gap-1.5`}
+                onClick={() => setShowProfileDrawer(!showProfileDrawer)}
+                className="flex items-center gap-3 cursor-pointer group"
+                title="Click to view full allotment details"
               >
-                <div 
-                  className={`max-w-[85%] sm:max-w-[70%] md:max-w-[62%] rounded-2xl px-3.5 py-2.5 shadow-md relative text-sm ${
-                    isOutgoing 
-                      ? "bg-[#005c4b] text-[#e9edef] rounded-tr-xs" 
-                      : "bg-[#202c33] text-[#e9edef] rounded-tl-xs border border-[#2a3942]"
-                  }`}
-                >
-                  {/* Notice: Clean WhatsApp bubbles with NO redundant lawyer/client headers inside individual bubbles */}
-
-                  {/* Attachment if present */}
-                  {msg.attachment && (
-                    <div className="mb-2 bg-[#111b21]/70 border border-white/10 rounded-xl p-3 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-9 h-9 rounded-lg bg-emerald-600/20 text-emerald-400 flex items-center justify-center shrink-0">
-                          <FileText className="h-5 w-5" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="font-semibold text-xs text-white truncate">{msg.attachment.name}</p>
-                          <p className="text-[10px] text-gray-400">{msg.attachment.size} • Privileged File</p>
-                        </div>
-                      </div>
-                      <button 
-                        onClick={() => alert(`Downloading verified document: ${msg.attachment?.name}`)}
-                        className="p-1.5 hover:bg-white/10 rounded-lg text-emerald-400 transition shrink-0"
-                        title="Download Document"
-                      >
-                        <Download className="h-4 w-4" />
-                      </button>
+                <div className="relative shrink-0">
+                  {currentAllotment.partnerAvatar ? (
+                    <img 
+                      src={currentAllotment.partnerAvatar} 
+                      alt={currentAllotment.partnerName} 
+                      className="w-10 h-10 rounded-full object-cover border-2 border-emerald-500 group-hover:ring-2 group-hover:ring-emerald-400 transition"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-full bg-[#2a3942] text-emerald-300 border-2 border-emerald-500 flex items-center justify-center font-bold text-xs">
+                      {getInitials(currentAllotment.partnerName)}
                     </div>
                   )}
+                  <div className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-[#202c33] rounded-full"></div>
+                </div>
 
-                  {/* Message Content */}
-                  <p className="leading-relaxed whitespace-pre-wrap select-text">{msg.text}</p>
-
-                  {/* Timestamp & Double Checkmarks (✓✓) */}
-                  <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-gray-300/80">
-                    <span>{msg.time}</span>
-                    {isOutgoing && (
-                      <span className="text-[#53bdeb]" title="Delivered and Read">
-                        <CheckCheck className="h-3.5 w-3.5 inline" />
-                      </span>
-                    )}
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-bold text-slate-100 text-base leading-tight group-hover:text-emerald-400 transition">
+                      {currentAllotment.partnerName}
+                    </h2>
+                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase border ${
+                      currentAllotment.partnerRole === "lawyer"
+                        ? "bg-amber-950/80 text-amber-300 border-amber-800"
+                        : "bg-blue-950/80 text-blue-300 border-blue-800"
+                    }`}>
+                      {currentAllotment.partnerRole === "lawyer" ? "Verified Attorney" : "Booked Client"}
+                    </span>
                   </div>
+                  <p className="text-xs text-gray-400 group-hover:text-gray-200 transition flex items-center gap-1 mt-0.5">
+                    <span className="truncate max-w-[320px]">{currentAllotment.matterSubject}</span>
+                    <span className="text-emerald-400 text-[10px] underline ml-1 font-medium">
+                      • Details
+                    </span>
+                  </p>
                 </div>
               </div>
-            );
-          })}
 
-          <div ref={messagesEndRef} />
-        </div>
+              {/* Action buttons + Paid Time Pill */}
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <div
+                  className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap ${
+                    currentExpired
+                      ? "bg-rose-950/70 text-rose-300 border-rose-700/70"
+                      : currentBeforeStart
+                      ? "bg-amber-950/70 text-amber-300 border-amber-700/70"
+                      : currentRemainingSeconds <= 60
+                      ? "bg-amber-950/80 text-amber-200 border-amber-500 animate-pulse"
+                      : "bg-emerald-950/70 text-emerald-300 border-emerald-700/70"
+                  }`}
+                  title={
+                    currentExpired
+                      ? "Paid consultation time has ended"
+                      : currentBeforeStart
+                      ? `Opens on ${currentAllotment.date} at ${currentAllotment.timeSlot}`
+                      : "Remaining paid consultation time"
+                  }
+                >
+                  <Clock className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {currentExpired
+                      ? "Time Over • Locked"
+                      : currentBeforeStart
+                      ? `Opens in ${formatCountdown(currentStartsInSeconds)}`
+                      : `Paid Time: ${formatCountdown(currentRemainingSeconds)}`}
+                  </span>
+                </div>
 
-        {/* Quick Suggestion Chips Inside Chat */}
-        <div className="bg-[#202c33]/70 px-4 py-2 border-t border-[#2a3942] flex items-center gap-2 overflow-x-auto text-xs shrink-0">
-          <span className="text-[11px] text-gray-400 font-semibold shrink-0">Quick Responses:</span>
-          {activePersona === "lawyer" ? (
-            <>
-              <button 
-                onClick={() => handleSendMessage(undefined, "Hi John, I have reviewed your case details and we are on track.")}
-                className="bg-[#111b21] hover:bg-[#2a3942] text-gray-300 px-3 py-1 rounded-full whitespace-nowrap text-xs transition border border-[#2a3942]"
-              >
-                "Hi John, I have reviewed your case..."
-              </button>
-              <button 
-                onClick={() => handleSendMessage(undefined, "I have confirmed your consultation schedule. Please have your agreement draft ready.")}
-                className="bg-[#111b21] hover:bg-[#2a3942] text-gray-300 px-3 py-1 rounded-full whitespace-nowrap text-xs transition border border-[#2a3942]"
-              >
-                "Confirmed your consultation schedule..."
-              </button>
-              <button 
-                onClick={() => handleSendMessage(undefined, "Hi, let me know if you have any questions before our call.")}
-                className="bg-[#111b21] hover:bg-[#2a3942] text-gray-300 px-3 py-1 rounded-full whitespace-nowrap text-xs transition border border-[#2a3942]"
-              >
-                "Hi, let me know if you have questions..."
-              </button>
-            </>
-          ) : (
-            <>
-              <button 
-                onClick={() => handleSendMessage(undefined, "Hi Counselor, thank you for following up. When can we discuss the next steps?")}
-                className="bg-[#111b21] hover:bg-[#2a3942] text-gray-300 px-3 py-1 rounded-full whitespace-nowrap text-xs transition border border-[#2a3942]"
-              >
-                "Hi Counselor, when can we discuss next steps?"
-              </button>
-              <button 
-                onClick={() => handleSendMessage(undefined, "Hi, I have sent over the documents you requested.")}
-                className="bg-[#111b21] hover:bg-[#2a3942] text-gray-300 px-3 py-1 rounded-full whitespace-nowrap text-xs transition border border-[#2a3942]"
-              >
-                "Hi, I have sent the requested documents."
-              </button>
-            </>
-          )}
-        </div>
+                {!currentLocked && (
+                  <button
+                    type="button"
+                    onClick={handleEndPaidSession}
+                    className="hidden md:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 text-rose-200 border border-rose-800/70 text-[11px] font-semibold transition"
+                    title="End paid consultation session now"
+                  >
+                    End Session
+                  </button>
+                )}
 
-        {/* WhatsApp Message Input Bar */}
-        <div className="bg-[#202c33] p-3 border-t border-[#2a3942] shrink-0">
-          <form onSubmit={handleSendMessage} className="flex items-center gap-2 max-w-5xl mx-auto">
-            <button 
-              type="button" 
-              onClick={() => alert("Attach case document, contract redline, or evidence file (PDF, DOCX).")}
-              className="p-2.5 text-gray-400 hover:text-emerald-400 hover:bg-[#2a3942] rounded-full transition"
-              title="Attach File"
+                <button 
+                  type="button"
+                  disabled={currentLocked}
+                  onClick={() => handleStartCall("voice")}
+                  className={`p-2.5 rounded-full transition ${
+                    currentLocked
+                      ? "text-gray-600 cursor-not-allowed opacity-40"
+                      : activeCall?.mode === "voice" && activeCall.key === currentAllotment.id
+                      ? "bg-emerald-600 text-slate-950"
+                      : "text-gray-300 hover:text-white hover:bg-[#2a3942]"
+                  }`}
+                  title={
+                    currentExpired
+                      ? "Paid consultation time is over"
+                      : currentBeforeStart
+                      ? `Opens at ${currentAllotment.date} ${currentAllotment.timeSlot}`
+                      : "Encrypted Voice Call"
+                  }
+                >
+                  <Phone className="h-4 w-4" />
+                </button>
+
+                <button 
+                  type="button"
+                  disabled={currentLocked}
+                  onClick={() => handleStartCall("video")}
+                  className={`p-2.5 rounded-full transition ${
+                    currentLocked
+                      ? "text-gray-600 cursor-not-allowed opacity-40"
+                      : activeCall?.mode === "video" && activeCall.key === currentAllotment.id
+                      ? "bg-emerald-600 text-slate-950"
+                      : "text-gray-300 hover:text-white hover:bg-[#2a3942]"
+                  }`}
+                  title={
+                    currentExpired
+                      ? "Paid consultation time is over"
+                      : currentBeforeStart
+                      ? `Opens at ${currentAllotment.date} ${currentAllotment.timeSlot}`
+                      : "Encrypted Video Call"
+                  }
+                >
+                  <Video className="h-4 w-4" />
+                </button>
+
+                <button 
+                  type="button"
+                  onClick={() => setShowProfileDrawer(!showProfileDrawer)}
+                  className={`p-2.5 rounded-full transition ${showProfileDrawer ? 'bg-emerald-600 text-slate-950' : 'text-gray-300 hover:text-white hover:bg-[#2a3942]'}`}
+                  title="Toggle Allotment Profile Drawer"
+                >
+                  <User className="h-4 w-4" />
+                </button>
+              </div>
+            </header>
+
+            {/* Incoming Call Ringing Modal */}
+            {incomingCall && !activeCall && (
+              <div
+                data-testid="incoming-call-modal"
+                className="bg-[#0e2a23] border-b-2 border-emerald-500 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-lg"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-emerald-500/20 border border-emerald-400 text-emerald-300 flex items-center justify-center animate-pulse shrink-0">
+                    <PhoneIncoming className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-white">
+                      Incoming {incomingCall.mode === "video" ? "Video" : "Voice"} Call from {incomingCall.caller_name}
+                    </p>
+                    <p className="text-[11px] text-emerald-300">
+                      Encrypted Attorney-Client WebRTC Call • Click Accept to connect audio/video
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleRejectIncomingCall}
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white flex items-center gap-1.5 transition"
+                  >
+                    <PhoneOff className="h-3.5 w-3.5" /> Decline
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAcceptIncomingCall}
+                    className="px-4 py-1.5 rounded-lg text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center gap-1.5 transition shadow"
+                  >
+                    {incomingCall.mode === "video" ? <Video className="h-3.5 w-3.5" /> : <Phone className="h-3.5 w-3.5" />}
+                    Accept Call
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Active Live WebRTC Call Panel (Auto-disconnects when paid time hits 00:00) */}
+            {activeCall && activeCall.key === currentAllotment.id && !currentExpired && (
+              <div
+                data-testid="active-call-panel"
+                className="bg-[#0b1f1a] border-b border-emerald-700/60 px-4 py-3 space-y-3 shrink-0"
+              >
+                {/* Hidden/Background audio player so WebRTC audio plays in both voice & video modes */}
+                <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full ${
+                        activeCall.status === "connected"
+                          ? "bg-emerald-400"
+                          : "bg-amber-400 animate-ping"
+                      }`}
+                    />
+                    <div>
+                      <p className="text-xs font-bold text-emerald-200 flex items-center gap-2">
+                        {activeCall.mode === "video" ? <Video className="h-3.5 w-3.5" /> : <Phone className="h-3.5 w-3.5" />}
+                        <span>
+                          Live {activeCall.mode === "video" ? "Video" : "Voice"} Call with {currentAllotment.partnerName}
+                        </span>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/70 uppercase">
+                          {activeCall.status === "ringing"
+                            ? "Ringing..."
+                            : activeCall.status === "connecting"
+                            ? "Connecting..."
+                            : "Connected P2P"}
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-emerald-300/80">
+                        Remaining paid time: <span className="font-mono font-bold">{formatCountdown(currentRemainingSeconds)}</span> • Auto-disconnects at 00:00
+                      </p>
+                      {activeCall.mediaWarning && (
+                        <p className="text-[10px] text-amber-300 mt-0.5">{activeCall.mediaWarning}</p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleToggleMute}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition ${
+                        activeCall.muted
+                          ? "bg-amber-900/70 text-amber-200 border-amber-700"
+                          : "bg-[#202c33] text-gray-200 border-[#2a3942] hover:bg-[#2a3942]"
+                      }`}
+                    >
+                      {activeCall.muted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                      {activeCall.muted ? "Unmute" : "Mute"}
+                    </button>
+                    {activeCall.mode === "video" && (
+                      <button
+                        type="button"
+                        onClick={handleToggleCamera}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition ${
+                          activeCall.cameraOff
+                            ? "bg-amber-900/70 text-amber-200 border-amber-700"
+                            : "bg-[#202c33] text-gray-200 border-[#2a3942] hover:bg-[#2a3942]"
+                        }`}
+                      >
+                        {activeCall.cameraOff ? <VideoOff className="h-3.5 w-3.5" /> : <Video className="h-3.5 w-3.5" />}
+                        {activeCall.cameraOff ? "Cam Off" : "Cam On"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleEndCallOnly}
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white flex items-center gap-1.5 transition"
+                    >
+                      <PhoneOff className="h-3.5 w-3.5" /> Disconnect Call
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Video Stage when in Video Call mode */}
+                {activeCall.mode === "video" && (
+                  <div className="relative w-full h-52 sm:h-64 rounded-xl bg-[#07110e] border border-emerald-800/60 overflow-hidden flex items-center justify-center">
+                    <video
+                      ref={remoteVideoRef}
+                      autoPlay
+                      playsInline
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+                      {activeCall.status !== "connected" && (
+                        <div className="bg-black/60 backdrop-blur-xs px-4 py-2 rounded-xl border border-white/10">
+                          <p className="text-xs font-semibold text-white">
+                            {activeCall.status === "ringing"
+                              ? `Calling ${currentAllotment.partnerName}...`
+                              : `Establishing encrypted video stream...`}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Local Self-View PiP */}
+                    <div className="absolute bottom-2.5 right-2.5 w-28 sm:w-36 h-20 sm:h-24 rounded-lg bg-[#111b21] border border-emerald-500/60 overflow-hidden shadow-lg flex items-center justify-center">
+                      <video
+                        ref={localVideoRef}
+                        autoPlay
+                        playsInline
+                        muted
+                        className={`w-full h-full object-cover scale-x-[-1] ${
+                          activeCall.cameraOff ? "opacity-0" : "opacity-100"
+                        }`}
+                      />
+                      {activeCall.cameraOff && (
+                        <span className="absolute text-[10px] text-gray-300 font-semibold">
+                          Camera Off
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Scheduled Opening / Disconnect / Session Expired Notice */}
+            {(currentBeforeStart || disconnectNotice || currentExpired) && (
+              <div
+                data-testid={currentBeforeStart ? "session-not-started-banner" : "session-expired-banner"}
+                className={`border-b px-4 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 text-xs ${
+                  currentBeforeStart
+                    ? "bg-amber-950/60 border-amber-700/70 text-amber-200"
+                    : "bg-rose-950/60 border-rose-800/70 text-rose-200"
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <AlertCircle
+                    className={`h-4 w-4 shrink-0 ${
+                      currentBeforeStart ? "text-amber-400" : "text-rose-400"
+                    }`}
+                  />
+                  <span>
+                    {currentBeforeStart
+                      ? `Consultation locked until scheduled time: ${currentAllotment.date} at ${currentAllotment.timeSlot} (opens in ${formatCountdown(currentStartsInSeconds)}).`
+                      : disconnectNotice ||
+                        `Paid consultation time with ${currentAllotment.partnerName} is over. Calls are disconnected and chat is disabled.`}
+                  </span>
+                </div>
+                {currentExpired && activePersona === "client" && (
+                  <Link
+                    href={`/book?lawyer=${currentAllotment.partnerId}`}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold text-[11px] shrink-0 transition"
+                  >
+                    Pay &amp; Book More Time
+                  </Link>
+                )}
+              </div>
+            )}
+
+            {/* Live Messages Area with WhatsApp Patterned Background */}
+            <div 
+              className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4"
+              style={{
+                backgroundImage: `radial-gradient(#1f2c34 1px, transparent 1px)`,
+                backgroundSize: "24px 24px"
+              }}
             >
-              <Paperclip className="h-5 w-5" />
-            </button>
+              {/* Privilege & Allotment Safeguard Banner */}
+              <div className="max-w-md mx-auto text-center my-1">
+                <span className="bg-[#182229] border border-[#222e35] text-amber-300 text-[11px] font-medium px-4 py-1.5 rounded-lg inline-flex items-center gap-1.5 shadow-sm">
+                  <Lock className="h-3 w-3 text-gold" />
+                  Direct Attorney-Client Communication • Privileged & Encrypted
+                </span>
+              </div>
 
-            <input 
-              type="text" 
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              placeholder={`Message ${currentAllotment?.partnerName || "counsel"} (Type 'Hi' and send)...`}
-              className="flex-1 bg-[#2a3942] text-[#e9edef] placeholder-gray-400 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            />
+              <div className="text-center my-2">
+                <span className="bg-[#182229] text-gray-400 text-[10px] font-semibold uppercase tracking-wider px-3 py-1 rounded-md shadow-xs">
+                  Live Session
+                </span>
+              </div>
 
-            <button 
-              type="submit" 
-              disabled={!inputText.trim() || sending}
-              className="p-2.5 bg-emerald-600 text-slate-950 font-bold rounded-full hover:bg-emerald-500 transition-colors disabled:opacity-40 disabled:hover:bg-emerald-600 shadow-sm"
-              title="Send Message"
-            >
-              <Send className="h-5 w-5" />
-            </button>
-          </form>
-        </div>
+              {messages.length === 0 && (
+                <div className="text-center py-8 text-xs text-gray-400">
+                  No messages yet. Say hello to {currentAllotment.partnerName} below.
+                </div>
+              )}
+
+              {/* Render Real Synchronized Messages */}
+              {messages.map((msg) => {
+                const isOutgoing = msg.sender_role === activePersona;
+
+                return (
+                  <div 
+                    key={msg.id} 
+                    className={`flex ${isOutgoing ? "justify-end" : "justify-start"} items-end gap-1.5`}
+                  >
+                    <div 
+                      className={`max-w-[85%] sm:max-w-[70%] md:max-w-[62%] rounded-2xl px-3.5 py-2.5 shadow-md relative text-sm ${
+                        isOutgoing 
+                          ? "bg-[#005c4b] text-[#e9edef] rounded-tr-xs" 
+                          : "bg-[#202c33] text-[#e9edef] rounded-tl-xs border border-[#2a3942]"
+                      }`}
+                    >
+                      {/* Attachment if present */}
+                      {msg.attachment && (
+                        <div className="mb-2 bg-[#111b21]/70 border border-white/10 rounded-xl p-3 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-9 h-9 rounded-lg bg-emerald-600/20 text-emerald-400 flex items-center justify-center shrink-0">
+                              <FileText className="h-5 w-5" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="font-semibold text-xs text-white truncate">{msg.attachment.name}</p>
+                              <p className="text-[10px] text-gray-400">{msg.attachment.size} • Privileged File</p>
+                            </div>
+                          </div>
+                          <button 
+                            onClick={() => alert(`Downloading verified document: ${msg.attachment?.name}`)}
+                            className="p-1.5 hover:bg-white/10 rounded-lg text-emerald-400 transition shrink-0"
+                            title="Download Document"
+                          >
+                            <Download className="h-4 w-4" />
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Message Content */}
+                      <p className="leading-relaxed whitespace-pre-wrap select-text">{msg.text}</p>
+
+                      {/* Timestamp & Double Checkmarks (✓✓) */}
+                      <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-gray-300/80">
+                        <span>{msg.time}</span>
+                        {isOutgoing && (
+                          <span className="text-[#53bdeb]" title="Delivered and Read">
+                            <CheckCheck className="h-3.5 w-3.5 inline" />
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              <div ref={messagesEndRef} />
+            </div>
+
+            {/* Quick Suggestion Chips Inside Chat */}
+            {!currentLocked && (
+              <div className="bg-[#202c33]/70 px-4 py-2 border-t border-[#2a3942] flex items-center gap-2 overflow-x-auto text-xs shrink-0">
+                <span className="text-[11px] text-gray-400 font-semibold shrink-0">Quick Responses:</span>
+                {activePersona === "lawyer" ? (
+                  <>
+                    <button 
+                      onClick={() => handleSendMessage(undefined, "Hi, I have reviewed your case details and we are on track.")}
+                      className="bg-[#111b21] hover:bg-[#2a3942] text-gray-300 px-3 py-1 rounded-full whitespace-nowrap text-xs transition border border-[#2a3942]"
+                    >
+                      "Hi, I have reviewed your case..."
+                    </button>
+                    <button 
+                      onClick={() => handleSendMessage(undefined, "I have confirmed your consultation schedule. Please have your documents ready.")}
+                      className="bg-[#111b21] hover:bg-[#2a3942] text-gray-300 px-3 py-1 rounded-full whitespace-nowrap text-xs transition border border-[#2a3942]"
+                    >
+                      "Confirmed your consultation schedule..."
+                    </button>
+                    <button 
+                      onClick={() => handleSendMessage(undefined, "Hi, let me know if you have any questions before our call.")}
+                      className="bg-[#111b21] hover:bg-[#2a3942] text-gray-300 px-3 py-1 rounded-full whitespace-nowrap text-xs transition border border-[#2a3942]"
+                    >
+                      "Hi, let me know if you have questions..."
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button 
+                      onClick={() => handleSendMessage(undefined, "Hi Counselor, thank you for following up. When can we discuss next steps?")}
+                      className="bg-[#111b21] hover:bg-[#2a3942] text-gray-300 px-3 py-1 rounded-full whitespace-nowrap text-xs transition border border-[#2a3942]"
+                    >
+                      "Hi Counselor, when can we discuss next steps?"
+                    </button>
+                    <button 
+                      onClick={() => handleSendMessage(undefined, "Hi, I have uploaded the documents you requested.")}
+                      className="bg-[#111b21] hover:bg-[#2a3942] text-gray-300 px-3 py-1 rounded-full whitespace-nowrap text-xs transition border border-[#2a3942]"
+                    >
+                      "Hi, I uploaded the requested documents."
+                    </button>
+                    <button 
+                      onClick={() => handleSendMessage(undefined, "Looking forward to our scheduled consultation session.")}
+                      className="bg-[#111b21] hover:bg-[#2a3942] text-gray-300 px-3 py-1 rounded-full whitespace-nowrap text-xs transition border border-[#2a3942]"
+                    >
+                      "Looking forward to our consultation."
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* WhatsApp Message Input Bar */}
+            <div className="bg-[#202c33] p-3 border-t border-[#2a3942] shrink-0">
+              <form onSubmit={handleSendMessage} className="flex items-center gap-2 max-w-5xl mx-auto">
+                <button 
+                  type="button" 
+                  disabled={currentLocked}
+                  onClick={() => alert("Attach case document, contract redline, or evidence file (PDF, DOCX).")}
+                  className="p-2.5 text-gray-400 hover:text-emerald-400 hover:bg-[#2a3942] rounded-full transition disabled:opacity-40 disabled:cursor-not-allowed"
+                  title={
+                    currentBeforeStart
+                      ? `Opens at ${currentAllotment.date} ${currentAllotment.timeSlot}`
+                      : currentExpired
+                      ? "Chat disabled — paid time expired"
+                      : "Attach File"
+                  }
+                >
+                  <Paperclip className="h-5 w-5" />
+                </button>
+
+                <input 
+                  type="text" 
+                  value={inputText}
+                  disabled={currentLocked}
+                  onChange={(e) => setInputText(e.target.value)}
+                  placeholder={
+                    currentBeforeStart
+                      ? `Consultation opens on ${currentAllotment.date} at ${currentAllotment.timeSlot}`
+                      : currentExpired
+                      ? "Chat disabled — paid consultation time is over"
+                      : `Message ${currentAllotment.partnerName}...`
+                  }
+                  className="flex-1 bg-[#2a3942] text-[#e9edef] placeholder-gray-400 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                />
+
+                <button 
+                  type="submit" 
+                  disabled={currentLocked || !inputText.trim() || sending}
+                  className="p-2.5 bg-emerald-600 text-slate-950 font-bold rounded-full hover:bg-emerald-500 transition-colors disabled:opacity-40 disabled:hover:bg-emerald-600 disabled:cursor-not-allowed shadow-sm"
+                  title={
+                    currentBeforeStart
+                      ? "Chat opens at scheduled consultation time"
+                      : currentExpired
+                      ? "Chat disabled — paid time expired"
+                      : "Send Message"
+                  }
+                >
+                  <Send className="h-5 w-5" />
+                </button>
+              </form>
+            </div>
+          </>
+        )}
       </main>
 
       {/* ================= SLIDE-OVER ALLOTMENT PROFILE DRAWER ================= */}
@@ -629,11 +1896,17 @@ export default function BookedAllotmentSecureChat() {
           </div>
 
           <div className="p-6 text-center border-b border-[#222e35] bg-[#111b21]">
-            <img 
-              src={currentAllotment.partnerAvatar} 
-              alt={currentAllotment.partnerName} 
-              className="w-24 h-24 rounded-full object-cover mx-auto border-4 border-emerald-500 shadow-md"
-            />
+            {currentAllotment.partnerAvatar ? (
+              <img 
+                src={currentAllotment.partnerAvatar} 
+                alt={currentAllotment.partnerName} 
+                className="w-24 h-24 rounded-full object-cover mx-auto border-4 border-emerald-500 shadow-md"
+              />
+            ) : (
+              <div className="w-24 h-24 rounded-full bg-[#2a3942] text-emerald-300 border-4 border-emerald-500/70 flex items-center justify-center font-bold text-2xl mx-auto shadow-md">
+                {getInitials(currentAllotment.partnerName)}
+              </div>
+            )}
             <h2 className="text-lg font-bold text-slate-100 mt-3">{currentAllotment.partnerName}</h2>
             <p className="text-xs text-emerald-400 font-semibold">{currentAllotment.specialization}</p>
             <span className="inline-block uppercase text-[10px] font-extrabold px-3 py-1 mt-2 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800">
@@ -657,29 +1930,121 @@ export default function BookedAllotmentSecureChat() {
             {/* Contact Details */}
             <div className="bg-[#202c33] rounded-xl p-4 space-y-3 border border-[#2a3942]">
               <h4 className="text-xs font-bold text-gray-300 uppercase tracking-wider">Contact Information</h4>
-              <div className="flex items-center gap-2.5 text-xs text-gray-300">
-                <Mail className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span className="truncate">{currentAllotment.partnerEmail}</span>
-              </div>
-              <div className="flex items-center gap-2.5 text-xs text-gray-300">
-                <Phone className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>{currentAllotment.partnerPhone}</span>
-              </div>
-              <div className="flex items-center gap-2.5 text-xs text-gray-300">
-                <MapPin className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>United States (Active Docket)</span>
-              </div>
+              {currentAllotment.partnerEmail && (
+                <div className="flex items-center gap-2.5 text-xs text-gray-300">
+                  <Mail className="h-4 w-4 text-emerald-400 shrink-0" />
+                  <span className="truncate">{currentAllotment.partnerEmail}</span>
+                </div>
+              )}
+              {currentAllotment.partnerPhone && (
+                <div className="flex items-center gap-2.5 text-xs text-gray-300">
+                  <Phone className="h-4 w-4 text-emerald-400 shrink-0" />
+                  <span>{currentAllotment.partnerPhone}</span>
+                </div>
+              )}
+              {currentAllotment.partnerLocation && (
+                <div className="flex items-center gap-2.5 text-xs text-gray-300">
+                  <MapPin className="h-4 w-4 text-emerald-400 shrink-0" />
+                  <span>{currentAllotment.partnerLocation}</span>
+                </div>
+              )}
             </div>
 
             {/* Quick Actions */}
-            <button 
-              onClick={() => alert(`Starting direct consultation with ${currentAllotment.partnerName}...`)}
-              className="w-full bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold p-3 rounded-xl text-xs flex items-center justify-center gap-2 transition shadow-sm"
-            >
-              <Video className="h-4 w-4" /> Start Consultation Session
-            </button>
+            {!currentLocked ? (
+              <div className="space-y-2">
+                <button 
+                  type="button"
+                  onClick={() => handleStartCall("video")}
+                  className="w-full bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold p-3 rounded-xl text-xs flex items-center justify-center gap-2 transition shadow-sm"
+                >
+                  <Video className="h-4 w-4" /> Start Consultation Call ({formatCountdown(currentRemainingSeconds)})
+                </button>
+                <button
+                  type="button"
+                  onClick={handleEndPaidSession}
+                  className="w-full bg-rose-950/70 hover:bg-rose-900 text-rose-200 border border-rose-800/70 font-bold p-2.5 rounded-xl text-xs flex items-center justify-center gap-2 transition"
+                >
+                  <PhoneOff className="h-3.5 w-3.5" /> End Paid Session
+                </button>
+              </div>
+            ) : currentBeforeStart ? (
+              <div className="bg-amber-950/50 border border-amber-700/60 rounded-xl p-3 text-center text-xs text-amber-200 space-y-1.5">
+                <p className="font-semibold">Not Open Yet</p>
+                <p className="text-[11px] text-amber-300/90">
+                  Opens on {currentAllotment.date} at {currentAllotment.timeSlot} ({formatCountdown(currentStartsInSeconds)} remaining)
+                </p>
+              </div>
+            ) : (
+              <div className="bg-rose-950/50 border border-rose-800/60 rounded-xl p-3 text-center text-xs text-rose-200 space-y-2">
+                <p className="font-semibold">Paid consultation time is over.</p>
+                {activePersona === "client" && (
+                  <Link
+                    href={`/book?lawyer=${currentAllotment.partnerId}`}
+                    className="block w-full bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold py-2 rounded-lg transition"
+                  >
+                    Pay &amp; Book More Time
+                  </Link>
+                )}
+              </div>
+            )}
           </div>
         </aside>
+      )}
+
+      {/* ================= WARNING POPUP MODAL (NOT STARTED / ENDING SOON / ENDED) ================= */}
+      {warningModal && (
+        <div
+          data-testid="warning-popup-modal"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="max-w-md w-full bg-[#202c33] border border-[#2a3942] rounded-2xl p-6 shadow-2xl space-y-4 text-slate-100">
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 border ${
+                  warningModal.type === "ended"
+                    ? "bg-rose-500/15 text-rose-400 border-rose-500/40"
+                    : "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                }`}
+              >
+                <AlertCircle className="h-6 w-6" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-base font-bold text-white">{warningModal.title}</h3>
+                <p className="text-xs text-gray-300 leading-relaxed mt-1">
+                  {warningModal.message}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWarningModal(null)}
+                aria-label="Close warning"
+                className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-[#2a3942]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#2a3942]">
+              {warningModal.type === "ended" && activePersona === "client" && currentAllotment && (
+                <Link
+                  href={`/book?lawyer=${currentAllotment.partnerId}`}
+                  onClick={() => setWarningModal(null)}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold text-xs transition"
+                >
+                  Pay &amp; Book More Time
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={() => setWarningModal(null)}
+                className="px-4 py-2 rounded-xl bg-[#2a3942] hover:bg-[#364752] text-white font-semibold text-xs transition"
+              >
+                OK, Understood
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
     </div>

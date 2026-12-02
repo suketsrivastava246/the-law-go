@@ -5,6 +5,8 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Search, MapPin, Star, ShieldCheck, Filter, Award, Clock } from "lucide-react";
 import { fetchAPI } from "@/lib/api";
+import SidebarPreferences from "@/components/SidebarPreferences";
+import { useUILanguage } from "@/lib/uiLanguage";
 
 const SPECIALIZATIONS = [
   "All",
@@ -17,6 +19,7 @@ const SPECIALIZATIONS = [
 ];
 
 export default function LawyerDirectory() {
+  const { t } = useUILanguage();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedSpec, setSelectedSpec] = useState("All");
   const [selectedExp, setSelectedExp] = useState("All");
@@ -24,10 +27,17 @@ export default function LawyerDirectory() {
   const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [lawyers, setLawyers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [restrictedForLawyer, setRestrictedForLawyer] = useState(false);
 
   useEffect(() => {
     const loadLawyers = async () => {
       try {
+        const me = await fetchAPI("/auth/me");
+        if (me?.role === "lawyer") {
+          setRestrictedForLawyer(true);
+          setLawyers([]);
+          return;
+        }
         const data = await fetchAPI("/lawyers");
         if (data) {
           setLawyers(data);
@@ -63,6 +73,27 @@ export default function LawyerDirectory() {
     return matchesSearch && matchesSpec && matchesExp && matchesFee;
   });
 
+  if (restrictedForLawyer) {
+    return (
+      <div className="bg-ivory min-h-screen py-20 px-4 flex items-center justify-center">
+        <div className="max-w-md w-full card p-8 text-center bg-white border border-gray-200 space-y-4">
+          <div className="w-14 h-14 bg-amber-50 border border-amber-200 text-amber-600 rounded-2xl flex items-center justify-center mx-auto">
+            <ShieldCheck className="h-7 w-7" />
+          </div>
+          <h2 className="text-xl font-serif font-bold text-slate-900">
+            Advocate Directory Restricted
+          </h2>
+          <p className="text-sm text-gray-600 leading-relaxed">
+            Viewing other lawyers&apos; profiles is disabled for advocate accounts. Manage your profile and paid client consultations from your Practice Dashboard.
+          </p>
+          <Link href="/dashboard" className="btn-primary inline-block w-full py-2.5 text-sm font-semibold">
+            Return to Practice Dashboard
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="bg-ivory min-h-screen py-10 px-4 sm:px-6 lg:px-8">
       <div className="max-w-7xl mx-auto">
@@ -70,10 +101,10 @@ export default function LawyerDirectory() {
         {/* Header */}
         <div className="text-center max-w-3xl mx-auto mb-10">
           <h1 className="text-3xl md:text-4xl font-serif font-bold text-slate-900 mb-3">
-            Find Verified Legal Counsel
+            {t.lawyers.title}
           </h1>
           <p className="text-gray-600 text-sm md:text-base">
-            Browse accredited attorneys across civil, criminal, corporate, and family law. Filter by specialization, jurisdiction, and hourly rates.
+            {t.lawyers.subtitle}
           </p>
         </div>
 
@@ -84,7 +115,7 @@ export default function LawyerDirectory() {
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
               <input
                 type="text"
-                placeholder="Search attorney name, city, or keyword..."
+                placeholder={t.lawyers.searchPlaceholder}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-10 pr-4 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary"
@@ -175,8 +206,12 @@ export default function LawyerDirectory() {
                 }}
                 className="w-full text-center text-xs text-gray-500 hover:text-primary font-medium py-1"
               >
-                Reset All Filters
+                {t.lawyers.resetFilters}
               </button>
+
+              <div className="border-t pt-5">
+                <SidebarPreferences />
+              </div>
             </div>
           </div>
 
@@ -221,7 +256,28 @@ export default function LawyerDirectory() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {filteredLawyers.map((lawyer) => {
                   const fullName = lawyer.user?.full_name || lawyer.full_name || "Verified Legal Counsel";
-                  return (
+                  if (restrictedForLawyer) {
+    return (
+      <div className="bg-ivory min-h-screen py-20 px-4 flex items-center justify-center">
+        <div className="max-w-md w-full card p-8 text-center bg-white border border-gray-200 space-y-4">
+          <div className="w-14 h-14 bg-amber-50 border border-amber-200 text-amber-600 rounded-2xl flex items-center justify-center mx-auto">
+            <ShieldCheck className="h-7 w-7" />
+          </div>
+          <h2 className="text-xl font-serif font-bold text-slate-900">
+            Advocate Directory Restricted
+          </h2>
+          <p className="text-sm text-gray-600 leading-relaxed">
+            Viewing other lawyers&apos; profiles is disabled for advocate accounts. Manage your profile and paid client consultations from your Practice Dashboard.
+          </p>
+          <Link href="/dashboard" className="btn-primary inline-block w-full py-2.5 text-sm font-semibold">
+            Return to Practice Dashboard
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  return (
                     <div key={lawyer.id} className="card p-6 flex flex-col justify-between hover:shadow-lg transition-shadow border border-gray-200/80">
                       <div>
                         <div className="flex items-start gap-4 mb-4">
@@ -268,7 +324,7 @@ export default function LawyerDirectory() {
 
                       <div className="flex items-center justify-between mt-2 pt-2">
                         <div>
-                          <span className="text-[10px] text-gray-400 uppercase font-semibold">Consultation</span>
+                          <span className="text-[10px] text-gray-400 uppercase font-semibold">{t.lawyers.consultation}</span>
                           <p className="text-base font-bold text-slate-900">₹{lawyer.fee_per_hour}<span className="text-xs font-normal text-gray-500">/hr</span></p>
                         </div>
                         <div className="flex gap-2">
@@ -276,13 +332,13 @@ export default function LawyerDirectory() {
                             href={`/lawyers/${lawyer.id}`}
                             className="btn-outline text-xs py-2 px-3.5 rounded-lg"
                           >
-                            Profile
+                            {t.lawyers.profile}
                           </Link>
                           <Link
                             href={`/book?lawyer=${lawyer.id}`}
                             className="btn-primary text-xs py-2 px-3.5 rounded-lg shadow-sm"
                           >
-                            Book
+                            {t.lawyers.book}
                           </Link>
                         </div>
                       </div>

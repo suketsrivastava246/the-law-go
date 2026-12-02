@@ -3,31 +3,73 @@ import API_BASE from "@/lib/api";
 
 import { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { CheckCircle2, ChevronRight, Calendar, Clock, Video, Phone, MessageSquare, AlertCircle, UserCheck } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { CheckCircle2, ChevronRight, Calendar, Clock, Video, Phone, MessageSquare, AlertCircle, UserCheck, CreditCard } from "lucide-react";
 import { fetchAPI } from "@/lib/api";
 
 function BookingContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const preselectedLawyerId = searchParams.get("lawyer") || "";
 
   const [step, setStep] = useState(1);
-  const [isSuccess, setIsSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
   const [lawyers, setLawyers] = useState<any[]>([]);
   const [user, setUser] = useState<any>(null);
   const [errorMsg, setErrorMsg] = useState("");
 
+  const getTodayLocalStr = () => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  };
+  const todayLocalStr = getTodayLocalStr();
+
   // Form State
   const [specialization, setSpecialization] = useState("Family & Marriage Law");
   const [lawyerId, setLawyerId] = useState(preselectedLawyerId);
-  const [clientId, setClientId] = useState<number>(2);
-  const [clients, setClients] = useState<any[]>([]);
   const [consultationType, setConsultationType] = useState("Video Call");
-  const [date, setDate] = useState("2026-11-05");
-  const [timeSlot, setTimeSlot] = useState("10:00 AM");
+  const [date, setDate] = useState(() => getTodayLocalStr());
+  const [timeSlot, setTimeSlot] = useState("");
   const [briefSubject, setBriefSubject] = useState("");
+
+  const isValidClockTime = (val: string) => {
+    const cleaned = val.trim().replace(/\s+/g, " ");
+    const m12 = cleaned.match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)$/i);
+    if (m12) {
+      const h = parseInt(m12[1], 10);
+      const min = m12[2] ? parseInt(m12[2], 10) : 0;
+      return h >= 1 && h <= 12 && min >= 0 && min <= 59;
+    }
+    const m24 = cleaned.match(/^(\d{1,2}):(\d{2})$/);
+    if (m24) {
+      const h = parseInt(m24[1], 10);
+      const min = parseInt(m24[2], 10);
+      return h >= 0 && h <= 23 && min >= 0 && min <= 59;
+    }
+    return false;
+  };
+
+  const formatTime12h = (val: string) => {
+    const trimmed = val.trim().replace(/\s+/g, " ");
+    const m12 = trimmed.match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)$/i);
+    if (m12) {
+      const h = parseInt(m12[1], 10);
+      const min = m12[2] ? parseInt(m12[2], 10) : 0;
+      return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")} ${m12[3].toUpperCase()}`;
+    }
+    const match = trimmed.match(/^(\d{1,2}):(\d{2})$/);
+    if (!match) return trimmed;
+    const h24 = parseInt(match[1], 10);
+    const mins = match[2];
+    const period = h24 >= 12 ? "PM" : "AM";
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    return `${String(h12).padStart(2, "0")}:${mins} ${period}`;
+  };
   const [detailedDescription, setDetailedDescription] = useState("");
+  const [durationMinutes, setDurationMinutes] = useState<number>(60);
 
   useEffect(() => {
     // 1. Fetch live lawyers
@@ -62,6 +104,20 @@ function BookingContent() {
 
   const nextStep = () => {
     setErrorMsg("");
+    if (step === 2) {
+      if (!date || date < todayLocalStr) {
+        setErrorMsg(
+          "Cannot book a consultation for a previous date. Please select today or a future date."
+        );
+        return;
+      }
+      if (!isValidClockTime(timeSlot)) {
+        setErrorMsg(
+          "Please write a valid consultation time (for example: 05:30 PM, 10:15 AM, or 17:30)."
+        );
+        return;
+      }
+    }
     setStep((prev) => Math.min(prev + 1, 4));
   };
   const prevStep = () => {
@@ -69,81 +125,57 @@ function BookingContent() {
     setStep((prev) => Math.max(prev - 1, 1));
   };
 
-  const loginDemoClient = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/api/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          username: "john@example.com",
-          password: "password123",
-        })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        localStorage.setItem("token", data.access_token);
-        window.dispatchEvent(new Event("storage"));
-        setUser({ full_name: "John Doe", email: "john@example.com", role: "client" });
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const submitBooking = async (e: React.FormEvent) => {
+  const proceedToPayment = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg("");
-    setLoading(true);
 
     const token = localStorage.getItem("token");
     if (!token) {
-      setErrorMsg("Please log in to confirm your booking.");
-      setLoading(false);
+      setErrorMsg("Please sign in to proceed to payment and confirm your consultation.");
       return;
     }
 
-    try {
-      await fetchAPI("/appointments/", {
-        method: "POST",
-        body: JSON.stringify({
-          specialization,
-          lawyer_id: selectedLawyerObj ? selectedLawyerObj.user_id : null,
-          consultation_type: consultationType,
-          date,
-          time_slot: timeSlot,
-          brief_subject: briefSubject || "General Legal Consultation",
-          detailed_description: detailedDescription || "Consultation requested via THE LAW GO platform."
-        })
-      });
+    setLoading(true);
+    const hourlyFee = selectedLawyerObj?.fee_per_hour || 150;
+    const feeAmount = Math.round((hourlyFee * durationMinutes) / 60);
 
-      setIsSuccess(true);
-    } catch (error: any) {
-      setErrorMsg(error.message || "Failed to schedule appointment. Please try again.");
-    } finally {
+    const draftBooking = {
+      specialization,
+      lawyer_id: selectedLawyerObj ? selectedLawyerObj.id : null,
+      lawyer_name: selectedLawyerObj?.user?.full_name || "Assigned Certified Specialist",
+      lawyer_bar_number: selectedLawyerObj?.bar_number || "",
+      consultation_type: consultationType,
+      date,
+      time_slot: formatTime12h(timeSlot),
+      duration_minutes: durationMinutes,
+      brief_subject: briefSubject || "General Legal Consultation",
+      detailed_description: detailedDescription || "Consultation requested via THE LAW GO platform.",
+      fee_amount: feeAmount,
+    };
+
+    try {
+      sessionStorage.setItem("pending_consultation_booking", JSON.stringify(draftBooking));
+      router.push("/payment");
+    } catch {
+      setErrorMsg("Unable to open payment page. Please allow browser storage and try again.");
       setLoading(false);
     }
   };
 
-  if (isSuccess) {
+  if (user?.role === "lawyer") {
     return (
       <div className="min-h-screen bg-ivory py-20 px-4 flex items-center justify-center">
-        <div className="card p-8 md:p-12 max-w-lg w-full text-center">
-          <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
-            <CheckCircle2 className="h-10 w-10 text-green-600" />
+        <div className="card p-8 md:p-10 max-w-md w-full text-center space-y-4">
+          <div className="w-16 h-16 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center mx-auto border border-amber-200">
+            <AlertCircle className="h-8 w-8" />
           </div>
-          <h1 className="text-3xl font-serif font-bold text-slate-900 mb-2">Booking Confirmed!</h1>
-          <p className="text-sm font-semibold text-primary mb-4">Appointment Reference #{Math.floor(100000 + Math.random() * 900000)}</p>
-          <p className="text-gray-600 mb-8 text-sm">
-            Your appointment has been registered in the database. You can track this consultation, access meeting links, and upload case notes directly from your dashboard.
+          <h2 className="text-xl font-serif font-bold text-slate-900">Practitioner Directory Restricted</h2>
+          <p className="text-sm text-gray-600 leading-relaxed">
+            Advocate accounts cannot view or book other lawyers. Use your Practice Dashboard to schedule consultations with clients who have paid to you.
           </p>
-          <div className="flex flex-col gap-3">
-            <Link href="/dashboard/appointments" className="btn-primary w-full text-center py-3">
-              View In My Appointments
-            </Link>
-            <Link href="/dashboard" className="btn-outline w-full text-center py-2.5">
-              Go to Dashboard Overview
-            </Link>
-          </div>
+          <Link href="/dashboard" className="btn-primary w-full block py-2.5 text-sm font-semibold">
+            Return to Practice Dashboard
+          </Link>
         </div>
       </div>
     );
@@ -200,7 +232,7 @@ function BookingContent() {
             </div>
           )}
 
-          <form onSubmit={step === 4 ? submitBooking : (e) => { e.preventDefault(); nextStep(); }}>
+          <form onSubmit={step === 4 ? proceedToPayment : (e) => { e.preventDefault(); nextStep(); }}>
             
             {/* Step 1: Select Professional */}
             {step === 1 && (
@@ -289,27 +321,74 @@ function BookingContent() {
                     <label className="block text-sm font-medium text-gray-700 mb-2">Preferred Consultation Date</label>
                     <input 
                       type="date" 
+                      min={todayLocalStr}
                       value={date} 
-                      onChange={(e) => setDate(e.target.value)} 
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDate(val);
+                        if (val && val < todayLocalStr) {
+                          setErrorMsg(
+                            "Cannot book a consultation for a previous date. Please select today or a future date."
+                          );
+                        } else {
+                          setErrorMsg("");
+                        }
+                      }} 
                       className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm" 
                       required 
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Available Time Window</label>
-                    <select 
-                      value={timeSlot} 
-                      onChange={(e) => setTimeSlot(e.target.value)} 
-                      className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm" 
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Preferred Consultation Time (Write Manually)
+                    </label>
+                    <input
+                      type="text"
+                      value={timeSlot}
+                      onChange={(e) => setTimeSlot(e.target.value)}
+                      placeholder="e.g., 05:30 PM or 11:15 AM"
+                      className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
                       required
-                    >
-                      <option>10:00 AM</option>
-                      <option>11:30 AM</option>
-                      <option>02:00 PM</option>
-                      <option>03:30 PM</option>
-                      <option>04:15 PM</option>
-                    </select>
+                    />
+                    <p className="text-[11px] text-gray-500 mt-1">
+                      Type any time you prefer (for example: 06:30 PM, 10:45 AM, or 18:30).
+                    </p>
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Paid Consultation Duration
+                  </label>
+                  <div className="grid grid-cols-3 gap-3">
+                    {[
+                      { mins: 30, label: "30 Mins" },
+                      { mins: 60, label: "60 Mins (1 Hr)" },
+                      { mins: 120, label: "120 Mins (2 Hrs)" }
+                    ].map((opt) => {
+                      const hourlyFee = selectedLawyerObj?.fee_per_hour || 150;
+                      const optFee = Math.round((hourlyFee * opt.mins) / 60);
+                      const isActive = durationMinutes === opt.mins;
+                      return (
+                        <button
+                          key={opt.mins}
+                          type="button"
+                          onClick={() => setDurationMinutes(opt.mins)}
+                          className={`p-3 rounded-xl border text-left transition ${
+                            isActive
+                              ? "border-primary bg-blue-50/80 ring-2 ring-primary/20"
+                              : "border-gray-200 hover:border-gray-300"
+                          }`}
+                        >
+                          <p className="font-bold text-sm text-slate-900">{opt.label}</p>
+                          <p className="text-xs text-primary font-semibold mt-0.5">₹{optFee}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-gray-500 mt-1.5">
+                    Your call and encrypted chat are active for this paid duration and automatically disconnect once time expires.
+                  </p>
                 </div>
               </div>
             )}
@@ -368,12 +447,16 @@ function BookingContent() {
                   </div>
                   <div className="flex justify-between border-b border-gray-200 pb-2">
                     <span className="text-gray-500">Date & Time</span>
-                    <span className="font-medium text-slate-800">{date} at {timeSlot}</span>
+                    <span className="font-medium text-slate-800">{date} at {formatTime12h(timeSlot)}</span>
+                  </div>
+                  <div className="flex justify-between border-b border-gray-200 pb-2">
+                    <span className="text-gray-500">Paid Duration</span>
+                    <span className="font-medium text-slate-800">{durationMinutes} Minutes</span>
                   </div>
                   <div className="flex justify-between pt-1">
-                    <span className="text-gray-700 font-bold">Estimated Consultation Fee</span>
+                    <span className="text-gray-700 font-bold">Consultation Fee Payable</span>
                     <span className="font-bold text-primary text-lg">
-                      ₹{selectedLawyerObj ? selectedLawyerObj.fee_per_hour : "1500"}
+                      ₹{Math.round(((selectedLawyerObj ? selectedLawyerObj.fee_per_hour : 150) * durationMinutes) / 60)}
                     </span>
                   </div>
                 </div>
@@ -400,8 +483,18 @@ function BookingContent() {
                 disabled={loading} 
                 className="btn-primary flex items-center gap-2 px-6 py-2.5 text-sm font-semibold shadow-md"
               >
-                {step === 4 ? (loading ? "Confirming..." : "Confirm & Schedule") : "Next Step"} 
-                {step < 4 && <ChevronRight className="h-4 w-4" />}
+                {step === 4 ? (
+                  <>
+                    <CreditCard className="h-4 w-4" />
+                    {loading
+                      ? "Opening Payment Page..."
+                      : `Proceed to Payment (₹${Math.round(((selectedLawyerObj ? selectedLawyerObj.fee_per_hour : 150) * durationMinutes) / 60)})`}
+                  </>
+                ) : (
+                  <>
+                    Next Step <ChevronRight className="h-4 w-4" />
+                  </>
+                )}
               </button>
             </div>
           </form>

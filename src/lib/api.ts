@@ -19,6 +19,11 @@ export async function fetchAPI(endpoint: string, options: RequestInit = {}) {
   const token =
     typeof window !== "undefined" ? localStorage.getItem("token") : null;
 
+  // Short-circuit /auth/me if there is no token in localStorage
+  if (cleanEndpoint.includes("/auth/me") && !token) {
+    return null;
+  }
+
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...((options.headers as Record<string, string>) || {}),
@@ -34,6 +39,18 @@ export async function fetchAPI(endpoint: string, options: RequestInit = {}) {
   });
 
   if (!res.ok) {
+    // 401 Unauthorized: gracefully return null and clear stale token without throwing unhandled runtime exceptions
+    if (res.status === 401) {
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.removeItem("token");
+        } catch {
+          // ignore storage error
+        }
+      }
+      return null;
+    }
+
     let errorDetail = `Request failed with status ${res.status}`;
     try {
       const errorBody = await res.json();

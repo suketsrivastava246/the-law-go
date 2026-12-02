@@ -14,8 +14,19 @@ export default function LawyerProfilePage({ params }: { params: Promise<{ id: st
   useEffect(() => {
     const fetchLawyer = async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/lawyers/${resolvedParams.id}`);
-        if (!res.ok) throw new Error("Lawyer profile not found");
+        const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+        const headers: Record<string, string> = {};
+        if (token) headers["Authorization"] = `Bearer ${token}`;
+
+        const res = await fetch(`${API_BASE}/api/lawyers/${resolvedParams.id}`, { headers });
+        if (!res.ok) {
+          let msg = "Lawyer profile not found";
+          try {
+            const errBody = await res.json();
+            msg = errBody.detail || msg;
+          } catch {}
+          throw new Error(msg);
+        }
         const data = await res.json();
         setLawyer(data);
       } catch (err: any) {
@@ -44,8 +55,8 @@ export default function LawyerProfilePage({ params }: { params: Promise<{ id: st
         <div className="max-w-md mx-auto card p-8">
           <h2 className="text-xl font-bold text-slate-900 mb-2">Profile Not Available</h2>
           <p className="text-gray-600 text-sm mb-6">{error || "The requested attorney profile does not exist."}</p>
-          <Link href="/lawyers" className="btn-primary inline-flex items-center gap-2 text-sm">
-            <ArrowLeft className="h-4 w-4" /> Return to Directory
+          <Link href="/dashboard" className="btn-primary inline-flex items-center gap-2 text-sm">
+            <ArrowLeft className="h-4 w-4" /> Return to Dashboard
           </Link>
         </div>
       </div>

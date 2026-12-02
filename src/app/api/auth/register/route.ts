@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { db, createToken, User, persistToSupabase } from "@/lib/dataStore";
+import { notifyClientRegistration } from "@/lib/notifications";
 
 export async function POST(req: Request) {
   try {
@@ -21,11 +22,19 @@ export async function POST(req: Request) {
       phone: phone || "",
       password_hash: password,
       role: role as any,
+      avatar_url: body.avatar_url || "",
       is_active: true,
     };
 
     db.users.push(newUser);
     await persistToSupabase("users", newUser);
+
+    const notifications = await notifyClientRegistration({
+      id: newUser.id,
+      full_name: newUser.full_name,
+      email: newUser.email,
+      phone: newUser.phone,
+    });
 
     const token = createToken({ id: newUser.id, email: newUser.email, role: newUser.role });
 
@@ -38,6 +47,7 @@ export async function POST(req: Request) {
         full_name: newUser.full_name,
         role: newUser.role,
       },
+      notifications,
     });
   } catch (err: any) {
     return NextResponse.json({ detail: err.message || "Registration failed" }, { status: 500 });

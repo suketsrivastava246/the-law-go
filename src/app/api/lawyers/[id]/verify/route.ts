@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/dataStore";
+import { db, persistToSupabase } from "@/lib/dataStore";
+import { notifyLawyerApproved } from "@/lib/notifications";
 
 export async function POST(
   req: Request,
@@ -14,5 +15,15 @@ export async function POST(
   }
 
   lawyer.is_verified = true;
-  return NextResponse.json(lawyer);
+  await persistToSupabase("lawyers", lawyer);
+
+  const notification = await notifyLawyerApproved({
+    user_id: lawyer.user_id,
+    full_name: lawyer.full_name,
+    email: lawyer.email,
+    phone: lawyer.phone,
+    bar_number: lawyer.bar_number,
+  });
+
+  return NextResponse.json({ ...lawyer, notification });
 }

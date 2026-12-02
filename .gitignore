@@ -51,6 +51,11 @@ env/
 venv/
 .venv/
 ENV/
+# database
 *.db
 *.sqlite3
 thelawgo.db
+
+# whatsapp session auth
+/.baileys_auth/
+/.baileys_policy.json

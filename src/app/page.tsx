@@ -5,7 +5,8 @@ import { useState, useEffect, useCallback } from "react";
 import API_BASE from "@/lib/api";
 import {
   CalendarCheck, LockKeyhole, BookOpen,
-  ArrowRight, UserCheck, ChevronLeft, ChevronRight
+  ArrowRight, UserCheck, ChevronLeft, ChevronRight,
+  Scale, ShieldCheck, Video, Sparkles
 } from "lucide-react";
 
 type HeroSlide = {
@@ -22,7 +23,7 @@ const DEFAULT_SLIDES: HeroSlide[] = [
     id: 0,
     title: "Legal Guidance. Simplified for Everyone.",
     subtitle: "Connect with verified legal professionals, explore legal resources, and take the next step toward understanding your legal needs.",
-    image_url: "https://images.unsplash.com/photo-1589829085413-56de8ae18c73?q=80&w=1000&auto=format&fit=crop",
+    image_url: "https://images.unsplash.com/photo-1589829545856-d10d557cf95f?q=80&w=1000&auto=format&fit=crop",
     button_text: "Find a Lawyer",
     button_url: "/lawyers",
   },
@@ -30,7 +31,7 @@ const DEFAULT_SLIDES: HeroSlide[] = [
     id: -1,
     title: "Your Rights, Clearly Explained.",
     subtitle: "Access our library of constitutional articles, legal guides, and AI-powered preliminary legal advice — all in one place.",
-    image_url: "https://images.unsplash.com/photo-1521791136064-7986c2920216?q=80&w=1000&auto=format&fit=crop",
+    image_url: "https://images.unsplash.com/photo-1505664194779-8beaceb93744?q=80&w=1000&auto=format&fit=crop",
     button_text: "Browse Resources",
     button_url: "/resources",
   },
@@ -38,7 +39,7 @@ const DEFAULT_SLIDES: HeroSlide[] = [
     id: -2,
     title: "Justice Is Just a Consultation Away.",
     subtitle: "Book a video, voice, or chat consultation with specialized attorneys. Transparent pricing, verified credentials.",
-    image_url: "https://images.unsplash.com/photo-1453728013993-6d66e9c9123a?q=80&w=1000&auto=format&fit=crop",
+    image_url: "https://images.unsplash.com/photo-1521791136064-7986c2920216?q=80&w=1000&auto=format&fit=crop",
     button_text: "Book Appointment",
     button_url: "/book",
   },
@@ -83,28 +84,38 @@ export default function Home() {
 
   return (
     <div className="flex flex-col min-h-screen">
-      {/* ── Hero Section with Slideshow ── */}
-      <section className="relative bg-primary text-white overflow-hidden" style={{ minHeight: "85vh" }}>
-
-        {/* Background image (full-bleed behind everything) */}
+      {/* ── Hero Section with Refined Editorial Showcase ── */}
+      <section className="relative bg-gradient-to-br from-[#071126] via-[#0c1c3e] to-[#111827] text-white overflow-hidden">
+        {/* Subtle Ambient Glows & Fine Grid */}
         <div
-          key={slide.id}
-          className="absolute inset-0 z-0 bg-cover bg-center transition-all duration-700"
+          className="absolute inset-0 z-0 opacity-20 pointer-events-none"
           style={{
-            backgroundImage: `url('${slide.image_url}')`,
-            filter: "brightness(0.25) saturate(0.6)",
+            backgroundImage:
+              "radial-gradient(circle at 18% 28%, rgba(197, 168, 128, 0.35), transparent 45%), radial-gradient(circle at 82% 72%, rgba(59, 130, 246, 0.25), transparent 45%)",
+          }}
+        />
+        <div
+          className="absolute inset-0 z-0 opacity-[0.06] pointer-events-none"
+          style={{
+            backgroundImage: "radial-gradient(#ffffff 1px, transparent 1px)",
+            backgroundSize: "28px 28px",
           }}
         />
 
         {/* Content grid */}
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-32 flex flex-col lg:flex-row items-center gap-12">
-          {/* Left — Text */}
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-12 py-16 lg:py-24 flex flex-col lg:flex-row items-center gap-12 lg:gap-16">
+          {/* Left — Copy & CTAs */}
           <div
             key={`text-${slide.id}`}
-            className="lg:w-1/2 space-y-8 text-center lg:text-left"
+            className="lg:w-1/2 space-y-6 text-center lg:text-left"
             style={{ animation: "fadeSlideIn 0.6s ease forwards" }}
           >
-            <h1 className="text-4xl md:text-5xl lg:text-6xl font-serif font-bold leading-tight">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-gold/15 border border-gold/30 text-gold text-xs font-semibold tracking-wide">
+              <Scale className="h-3.5 w-3.5" />
+              <span>Bar-Verified Legal Counsel &amp; Statutory Library</span>
+            </div>
+
+            <h1 className="text-4xl md:text-5xl lg:text-[3.4rem] font-serif font-bold leading-[1.12] tracking-tight text-white">
               {slide.title.split(".")[0]}
               {slide.title.includes(".") && (
                 <>
@@ -113,103 +124,115 @@ export default function Home() {
                 </>
               )}
             </h1>
+
             {slide.subtitle && (
-              <p className="text-lg md:text-xl text-gray-200 max-w-2xl mx-auto lg:mx-0">
+              <p className="text-base md:text-lg text-slate-300 max-w-xl mx-auto lg:mx-0 leading-relaxed">
                 {slide.subtitle}
               </p>
             )}
-            <div className="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start">
-              <Link href={slide.button_url || "/lawyers"} className="btn-gold flex justify-center items-center gap-2">
-                {slide.button_text || "Find a Lawyer"} <ArrowRight className="h-5 w-5" />
+
+            <div className="flex flex-col sm:flex-row gap-3.5 justify-center lg:justify-start pt-1">
+              <Link
+                href={slide.button_url || "/lawyers"}
+                className="bg-gold hover:bg-gold-light text-slate-950 font-bold px-6 py-3.5 rounded-xl transition-all shadow-lg hover:shadow-xl flex justify-center items-center gap-2 text-sm"
+              >
+                {slide.button_text || "Find a Lawyer"} <ArrowRight className="h-4 w-4" />
               </Link>
-              <Link href="/resources" className="btn-outline border-white text-white hover:bg-white hover:text-primary flex justify-center items-center">
-                Explore Legal Resources
+              <Link
+                href="/resources"
+                className="bg-white/10 hover:bg-white text-white hover:text-slate-950 border border-white/35 px-6 py-3.5 rounded-xl font-semibold transition-all backdrop-blur-xs flex justify-center items-center gap-2 text-sm"
+              >
+                <BookOpen className="h-4 w-4" /> Explore Legal Resources
               </Link>
             </div>
-            <div className="pt-4">
-              <Link href="/ai" className="inline-flex items-center gap-2 text-sm text-gray-300 hover:text-gold transition-colors font-medium">
-                Need immediate preliminary info?{" "}
-                <span className="underline underline-offset-4">Ask AI Assistant</span>
+
+            {/* Trust Micro-Badges */}
+            <div className="pt-3 flex flex-wrap items-center justify-center lg:justify-start gap-x-6 gap-y-2 text-xs text-slate-300">
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 text-emerald-400" /> Verified Advocates
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Video className="h-4 w-4 text-gold" /> Encrypted Video &amp; Chat
+              </span>
+              <Link href="/ai" className="inline-flex items-center gap-1.5 text-gold hover:underline underline-offset-4 font-medium">
+                <Sparkles className="h-4 w-4" /> Ask AI Assistant
               </Link>
             </div>
           </div>
 
-          {/* Right — Slide image card */}
-          <div className="lg:w-1/2 mt-12 lg:mt-0 hidden md:flex items-center justify-center">
-            <div className="relative w-full max-w-lg mx-auto" style={{ aspectRatio: "1 / 1" }}>
+          {/* Right — Framed Editorial Showcase */}
+          <div className="lg:w-1/2 w-full max-w-md lg:max-w-lg mx-auto">
+            <div className="relative">
+              {/* Soft Ambient Ring */}
+              <div className="absolute -inset-3 rounded-[2rem] bg-gradient-to-tr from-gold/25 via-blue-500/10 to-transparent blur-xl pointer-events-none" />
+
               <div
                 key={`img-${slide.id}`}
-                className="absolute inset-0 rounded-full shadow-2xl overflow-hidden border-4 border-slate-700/60"
+                className="relative rounded-3xl shadow-[0_25px_70px_-15px_rgba(0,0,0,0.75)] overflow-hidden border border-gold/30 bg-slate-900 aspect-[4/3]"
                 style={{ animation: "fadeSlideIn 0.6s ease forwards" }}
               >
                 <img
                   src={slide.image_url}
                   alt={slide.title}
-                  className="w-full h-full object-cover mix-blend-luminosity opacity-90"
+                  className="w-full h-full object-cover"
                 />
-                <div className="absolute inset-0 bg-gradient-to-tr from-primary/60 via-transparent to-transparent" />
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/15 to-transparent" />
+
+                {/* Floating Caption Bar */}
+                <div className="absolute bottom-4 left-4 right-4 bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-2xl px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="text-[10px] uppercase tracking-widest text-gold font-bold">
+                      THE LAW GO Platform
+                    </p>
+                    <p className="text-xs sm:text-sm font-semibold text-white truncate">
+                      {slide.title}
+                    </p>
+                  </div>
+                </div>
               </div>
 
-              {/* Slide number indicator */}
-              <div className="absolute -bottom-4 left-1/2 -translate-x-1/2 flex gap-2">
-                {slides.map((_, i) => (
+              {/* Clean Slide Dots & Inline Prev/Next Below Frame */}
+              {slides.length > 1 && (
+                <div className="mt-5 flex items-center justify-center gap-3">
                   <button
-                    key={i}
-                    onClick={() => goTo(i)}
-                    className={`rounded-full transition-all duration-300 ${
-                      i === current
-                        ? "bg-gold w-6 h-2"
-                        : "bg-white/40 w-2 h-2 hover:bg-white/70"
-                    }`}
-                    aria-label={`Go to slide ${i + 1}`}
-                  />
-                ))}
-              </div>
-
-
+                    onClick={prev}
+                    className="w-8 h-8 bg-white/10 hover:bg-gold hover:text-slate-950 text-white rounded-full flex items-center justify-center border border-white/20 transition"
+                    aria-label="Previous slide"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <div className="flex items-center gap-2">
+                    {slides.map((_, i) => (
+                      <button
+                        key={i}
+                        onClick={() => goTo(i)}
+                        className={`rounded-full transition-all duration-300 ${
+                          i === current
+                            ? "bg-gold w-7 h-2"
+                            : "bg-white/30 w-2 h-2 hover:bg-white/60"
+                        }`}
+                        aria-label={`Go to slide ${i + 1}`}
+                      />
+                    ))}
+                  </div>
+                  <button
+                    onClick={next}
+                    className="w-8 h-8 bg-white/10 hover:bg-gold hover:text-slate-950 text-white rounded-full flex items-center justify-center border border-white/20 transition"
+                    aria-label="Next slide"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
-        </div>
-
-        {/* Prev / Next Arrow Controls */}
-        {slides.length > 1 && (
-          <>
-            <button
-              onClick={prev}
-              className="absolute left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white/10 hover:bg-white/25 text-white rounded-full flex items-center justify-center border border-white/20 transition backdrop-blur-sm"
-              aria-label="Previous slide"
-            >
-              <ChevronLeft className="h-5 w-5" />
-            </button>
-            <button
-              onClick={next}
-              className="absolute right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-white/10 hover:bg-white/25 text-white rounded-full flex items-center justify-center border border-white/20 transition backdrop-blur-sm"
-              aria-label="Next slide"
-            >
-              <ChevronRight className="h-5 w-5" />
-            </button>
-          </>
-        )}
-
-        {/* Slide counter (mobile) */}
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex gap-2 md:hidden">
-          {slides.map((_, i) => (
-            <button
-              key={i}
-              onClick={() => goTo(i)}
-              className={`rounded-full transition-all duration-300 ${
-                i === current ? "bg-gold w-5 h-2" : "bg-white/40 w-2 h-2"
-              }`}
-              aria-label={`Slide ${i + 1}`}
-            />
-          ))}
         </div>
       </section>
 
       {/* ── Keyframe CSS ── */}
       <style jsx global>{`
         @keyframes fadeSlideIn {
-          from { opacity: 0; transform: translateY(18px); }
+          from { opacity: 0.75; transform: translateY(6px); }
           to   { opacity: 1; transform: translateY(0); }
         }
       `}</style>
@@ -243,6 +266,7 @@ export default function Home() {
           <p className="text-gray-600 max-w-2xl mx-auto">Get legal assistance in three simple steps.</p>
         </div>
         <div className="relative max-w-5xl mx-auto">
+          <div className="hidden md:block absolute top-12 left-[18%] right-[18%] h-0.5 bg-gradient-to-r from-primary/20 via-gold/60 to-primary/20" />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-12">
             {[
               { n: 1, title: "Describe Your Need", desc: "Use our AI assistant or browse categories to define your legal requirement clearly." },
@@ -269,8 +293,10 @@ export default function Home() {
             We believe that access to legal knowledge is a fundamental right. Explore our digital library to understand your rights, read simplified legal news, and make informed decisions.
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center pt-6">
-            <Link href="/auth/register" className="btn-gold">Create an Account</Link>
-            <Link href="/resources" className="btn-outline border-gray-400 text-gray-200 hover:border-white hover:bg-white hover:text-primary-dark">
+            <Link href="/auth/register" className="bg-gold hover:bg-gold-light text-slate-950 font-bold px-6 py-3 rounded-xl transition shadow-lg">
+              Create an Account
+            </Link>
+            <Link href="/resources" className="bg-white/10 hover:bg-white text-white hover:text-primary-dark border border-white/35 px-6 py-3 rounded-xl font-semibold transition">
               Browse Library
             </Link>
           </div>
