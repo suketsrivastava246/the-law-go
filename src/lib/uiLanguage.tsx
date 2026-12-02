@@ -92,7 +92,7 @@ const TRANSLATIONS: Record<UILanguageCode, TranslationDict> = {
       bookNewConsultation: "Book New Consultation",
       overview: "Overview",
       appointments: "Appointments",
-      secureChat: "WhatsApp Chat",
+      secureChat: "Chat",
       legalResources: "Legal Resources",
       myPublicProfile: "My Public Profile",
       signOut: "Sign Out",
