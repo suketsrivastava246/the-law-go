@@ -22,7 +22,8 @@ export async function GET(req: Request) {
     const paidApps = db.appointments.filter(
       (a) =>
         (a.lawyer_id === lawyer.id || a.lawyer_id === requester.id) &&
-        a.payment_status === "paid"
+        a.payment_status !== "unpaid" &&
+        a.status !== "cancelled"
     );
 
     const paidClientIds = new Set(paidApps.map((a) => a.client_id));

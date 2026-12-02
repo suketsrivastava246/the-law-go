@@ -212,7 +212,7 @@ export default function BookedAllotmentSecureChat() {
         const bestByConvKey = new Map<string, any>();
 
         for (const a of apps) {
-          if (a.status === "cancelled" || a.payment_status !== "paid") continue;
+          if (a.status === "cancelled" || a.payment_status === "unpaid") continue;
           const lawyerId = a.lawyer_id || a.lawyer?.id;
           const clientId = a.client_id || a.client?.id;
           if (!lawyerId || !clientId) continue;

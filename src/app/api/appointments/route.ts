@@ -7,11 +7,13 @@ import {
   getUserFromRequest,
   parseTimeSlotToHoursMinutes,
   persistToSupabase,
+  syncFromSupabase,
 } from "@/lib/dataStore";
 import { notifyAppointmentBooked } from "@/lib/notifications";
 
 export async function POST(req: Request) {
   try {
+    await syncFromSupabase();
     const user = getUserFromRequest(req.headers.get("authorization"));
     if (!user) {
       return NextResponse.json({ detail: "Please sign in to schedule a consultation" }, { status: 401 });

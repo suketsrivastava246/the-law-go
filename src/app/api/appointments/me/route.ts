@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db, getAppointmentSessionState, getUserFromRequest, syncFromSupabase } from "@/lib/dataStore";
 
 export async function GET(req: Request) {
-  await syncFromSupabase();
+  await syncFromSupabase(true);
   const user = getUserFromRequest(req.headers.get("authorization"));
   if (!user) {
     return NextResponse.json([], { status: 401 });
@@ -17,11 +17,12 @@ export async function GET(req: Request) {
     if (!lawyer) {
       return NextResponse.json([]);
     }
-    // Strictly share only clients who have PAID this specific lawyer
+    // Strictly share only clients who have booked/paid this specific lawyer
     apps = apps.filter(
       (a) =>
         (a.lawyer_id === lawyer.id || a.lawyer_id === user.id) &&
-        a.payment_status === "paid"
+        a.payment_status !== "unpaid" &&
+        a.status !== "cancelled"
     );
   } else if (user.role === "client") {
     apps = apps.filter((a) => a.client_id === user.id);

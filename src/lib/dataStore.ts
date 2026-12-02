@@ -504,7 +504,19 @@ export async function syncFromSupabase(force = false): Promise<void> {
 
       if (uRes.data && uRes.data.length > 0) mergeArrayInPlace(db.users, uRes.data);
       if (lRes.data && lRes.data.length > 0) mergeArrayInPlace(db.lawyers, lRes.data);
-      if (aRes.data && aRes.data.length > 0) mergeArrayInPlace(db.appointments, aRes.data);
+      if (aRes.data && aRes.data.length > 0) {
+        const existingById = new Map(db.appointments.map((a) => [a.id, a]));
+        const hydrated = aRes.data.map((a: any) => {
+          const prev = existingById.get(a.id);
+          return {
+            ...prev,
+            ...a,
+            payment_status: a.payment_status || prev?.payment_status || "paid",
+            duration_minutes: a.duration_minutes || prev?.duration_minutes || 60,
+          };
+        });
+        mergeArrayInPlace(db.appointments, hydrated);
+      }
       if (mRes.data && mRes.data.length > 0) mergeArrayInPlace(db.messages, mRes.data);
       if (rRes.data && rRes.data.length > 0) mergeArrayInPlace(db.resources, rRes.data);
       if (sRes.data && sRes.data.length > 0) mergeArrayInPlace(db.slides, sRes.data);
@@ -583,10 +595,16 @@ export function getUserFromRequest(authHeader?: string | null): User | null {
   return db.users.find((u) => u.id === decoded.id) || null;
 }
 
-export function getTodayLocalDateStr(now = new Date()): string {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
+const DEFAULT_TZ_OFFSET_MINUTES = 330; // IST (+05:30)
+
+export function getTodayLocalDateStr(
+  now = new Date(),
+  tzOffsetMinutes = DEFAULT_TZ_OFFSET_MINUTES
+): string {
+  const shifted = new Date(now.getTime() + tzOffsetMinutes * 60_000);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(shifted.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
 
@@ -632,7 +650,11 @@ export function formatTimeSlot12Hour(timeSlot?: string | null): string {
   return `${String(h12).padStart(2, "0")}:${String(parsed.minutes).padStart(2, "0")} ${period}`;
 }
 
-export function parseDateAndTimeToMs(dateStr?: string | null, timeSlot?: string | null): number | null {
+export function parseDateAndTimeToMs(
+  dateStr?: string | null,
+  timeSlot?: string | null,
+  tzOffsetMinutes = DEFAULT_TZ_OFFSET_MINUTES
+): number | null {
   if (!dateStr || typeof dateStr !== "string") return null;
   const dm = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!dm) return null;
@@ -641,9 +663,9 @@ export function parseDateAndTimeToMs(dateStr?: string | null, timeSlot?: string 
   const year = parseInt(dm[1], 10);
   const month = parseInt(dm[2], 10);
   const day = parseInt(dm[3], 10);
-  const dt = new Date(year, month - 1, day, parsedTime.hours, parsedTime.minutes, 0, 0);
-  if (Number.isNaN(dt.getTime())) return null;
-  return dt.getTime();
+  const utcMs = Date.UTC(year, month - 1, day, parsedTime.hours, parsedTime.minutes, 0, 0);
+  if (Number.isNaN(utcMs)) return null;
+  return utcMs - tzOffsetMinutes * 60_000;
 }
 
 export function getAppointmentSessionState(app: Appointment, nowMs = Date.now()) {
