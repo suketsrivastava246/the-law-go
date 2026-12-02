@@ -1,5 +1,5 @@
 "use client";
-import API_BASE from "@/lib/api";
+import { clearAuthMeCache, getCachedAuthMe } from "@/lib/api";
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
@@ -25,23 +25,12 @@ export default function Navbar() {
   const checkAuth = async () => {
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
     if (!token) {
+      clearAuthMeCache();
       setUser(null);
       return;
     }
-    try {
-      const res = await fetch(`${API_BASE}/api/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const userData = await res.json();
-        setUser(userData);
-      } else {
-        localStorage.removeItem("token");
-        setUser(null);
-      }
-    } catch {
-      // Backend might be restarting
-    }
+    const userData = await getCachedAuthMe(token);
+    setUser(userData || null);
   };
 
   useEffect(() => {
@@ -51,6 +40,7 @@ export default function Navbar() {
   }, [pathname]);
 
   const handleLogout = () => {
+    clearAuthMeCache();
     localStorage.removeItem("token");
     setUser(null);
     router.push("/");

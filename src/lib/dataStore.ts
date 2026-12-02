@@ -442,6 +442,8 @@ const g = globalThis as unknown as {
   __thelawgo_notifications?: NotificationRecord[];
   __thelawgo_calls?: CallSignalSession[];
   __thelawgo_synced?: boolean;
+  __thelawgo_lastSyncAt?: number;
+  __thelawgo_syncPromise?: Promise<void> | null;
 };
 
 if (!g.__thelawgo_users) g.__thelawgo_users = [...initialUsers];
@@ -471,32 +473,53 @@ function mergeArrayInPlace<T>(target: T[], items: T[]) {
 }
 
 // ── Supabase Background Sync Layer ───────────────────────────────────────────
-export async function syncFromSupabase(force = false) {
+const SYNC_TTL_MS = 15_000; // 15s cache per warm container to stay fast & fresh across serverless instances
+
+export async function syncFromSupabase(force = false): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
-  if (g.__thelawgo_synced && !force) return;
-  g.__thelawgo_synced = true;
 
-  try {
-    const [uRes, lRes, aRes, mRes, rRes, sRes, setRes] = await Promise.all([
-      supabase.from("users").select("*"),
-      supabase.from("lawyers").select("*"),
-      supabase.from("appointments").select("*"),
-      supabase.from("messages").select("*"),
-      supabase.from("resources").select("*"),
-      supabase.from("hero_slides").select("*"),
-      supabase.from("site_settings").select("*").single(),
-    ]);
-
-    if (uRes.data && uRes.data.length > 0) mergeArrayInPlace(db.users, uRes.data);
-    if (lRes.data && lRes.data.length > 0) mergeArrayInPlace(db.lawyers, lRes.data);
-    if (aRes.data && aRes.data.length > 0) mergeArrayInPlace(db.appointments, aRes.data);
-    if (mRes.data && mRes.data.length > 0) mergeArrayInPlace(db.messages, mRes.data);
-    if (rRes.data && rRes.data.length > 0) mergeArrayInPlace(db.resources, rRes.data);
-    if (sRes.data && sRes.data.length > 0) mergeArrayInPlace(db.slides, sRes.data);
-    if (setRes.data) Object.assign(db.siteSettings, setRes.data);
-  } catch (err) {
-    console.error("Supabase sync error (falling back to memory):", err);
+  if (g.__thelawgo_syncPromise) {
+    await g.__thelawgo_syncPromise;
+    return;
   }
+
+  const isFresh =
+    g.__thelawgo_synced &&
+    g.__thelawgo_lastSyncAt &&
+    Date.now() - g.__thelawgo_lastSyncAt < SYNC_TTL_MS;
+
+  if (isFresh && !force) return;
+
+  g.__thelawgo_syncPromise = (async () => {
+    try {
+      const [uRes, lRes, aRes, mRes, rRes, sRes, setRes] = await Promise.all([
+        supabase.from("users").select("*"),
+        supabase.from("lawyers").select("*"),
+        supabase.from("appointments").select("*"),
+        supabase.from("messages").select("*"),
+        supabase.from("resources").select("*"),
+        supabase.from("hero_slides").select("*"),
+        supabase.from("site_settings").select("*").single(),
+      ]);
+
+      if (uRes.data && uRes.data.length > 0) mergeArrayInPlace(db.users, uRes.data);
+      if (lRes.data && lRes.data.length > 0) mergeArrayInPlace(db.lawyers, lRes.data);
+      if (aRes.data && aRes.data.length > 0) mergeArrayInPlace(db.appointments, aRes.data);
+      if (mRes.data && mRes.data.length > 0) mergeArrayInPlace(db.messages, mRes.data);
+      if (rRes.data && rRes.data.length > 0) mergeArrayInPlace(db.resources, rRes.data);
+      if (sRes.data && sRes.data.length > 0) mergeArrayInPlace(db.slides, sRes.data);
+      if (setRes.data) Object.assign(db.siteSettings, setRes.data);
+
+      g.__thelawgo_synced = true;
+      g.__thelawgo_lastSyncAt = Date.now();
+    } catch (err) {
+      console.error("Supabase sync error (falling back to memory):", err);
+    } finally {
+      g.__thelawgo_syncPromise = null;
+    }
+  })();
+
+  await g.__thelawgo_syncPromise;
 }
 
 // Initial sync on startup

@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
-import { getUserFromRequest, db, persistToSupabase } from "@/lib/dataStore";
+import { getUserFromRequest, db, persistToSupabase, syncFromSupabase } from "@/lib/dataStore";
 
 export async function GET(req: Request) {
-  const user = getUserFromRequest(req.headers.get("authorization"));
+  await syncFromSupabase();
+  let user = getUserFromRequest(req.headers.get("authorization"));
+  if (!user && req.headers.get("authorization")) {
+    await syncFromSupabase(true);
+    user = getUserFromRequest(req.headers.get("authorization"));
+  }
   if (!user) {
     return NextResponse.json({ detail: "Not authenticated" }, { status: 401 });
   }
@@ -35,6 +40,7 @@ export async function GET(req: Request) {
 
 export async function PUT(req: Request) {
   try {
+    await syncFromSupabase();
     const user = getUserFromRequest(req.headers.get("authorization"));
     if (!user) {
       return NextResponse.json({ detail: "Not authenticated" }, { status: 401 });

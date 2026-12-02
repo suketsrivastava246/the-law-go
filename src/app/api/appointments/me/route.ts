@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { db, getAppointmentSessionState, getUserFromRequest } from "@/lib/dataStore";
+import { db, getAppointmentSessionState, getUserFromRequest, syncFromSupabase } from "@/lib/dataStore";
 
 export async function GET(req: Request) {
+  await syncFromSupabase();
   const user = getUserFromRequest(req.headers.get("authorization"));
   if (!user) {
     return NextResponse.json([], { status: 401 });

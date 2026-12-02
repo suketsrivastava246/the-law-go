@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { db, getUserFromRequest, User, persistToSupabase } from "@/lib/dataStore";
+import { db, getUserFromRequest, User, persistToSupabase, syncFromSupabase } from "@/lib/dataStore";
 
 export async function GET(req: Request) {
+  await syncFromSupabase();
   const requester = getUserFromRequest(req.headers.get("authorization"));
   const { searchParams } = new URL(req.url);
   const paidForLawyer = searchParams.get("paid_for_lawyer") === "true" || requester?.role === "lawyer";

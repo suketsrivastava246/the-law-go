@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { db, createToken } from "@/lib/dataStore";
+import { db, createToken, syncFromSupabase } from "@/lib/dataStore";
 
 export async function POST(req: Request) {
   try {
+    await syncFromSupabase();
     let email = "";
     let password = "";
 
@@ -17,9 +18,16 @@ export async function POST(req: Request) {
       password = body.password || "";
     }
 
-    const user = db.users.find(
-      (u) => u.email.toLowerCase() === email.toLowerCase() && u.password_hash === password
+    let user = db.users.find(
+      (u) => u.email.toLowerCase() === email.trim().toLowerCase() && u.password_hash === password
     );
+
+    if (!user) {
+      await syncFromSupabase(true);
+      user = db.users.find(
+        (u) => u.email.toLowerCase() === email.trim().toLowerCase() && u.password_hash === password
+      );
+    }
 
     if (!user) {
       return NextResponse.json({ detail: "Invalid email or password" }, { status: 400 });

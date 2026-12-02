@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { db, User, persistToSupabase } from "@/lib/dataStore";
+import { db, User, persistToSupabase, syncFromSupabase } from "@/lib/dataStore";
 
 export async function GET() {
   try {
+    await syncFromSupabase();
     const admins = db.users
       .filter((u) => u.role === "admin")
       .map((u) => ({
@@ -23,6 +24,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    await syncFromSupabase();
     const body = await req.json();
     const { full_name, email, password, phone } = body;
 

@@ -8,6 +8,7 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import FloatingAI from "@/components/FloatingAI";
 import { UILanguageProvider } from "@/lib/uiLanguage";
+import { getCachedAuthMe } from "@/lib/api";
 
 type AuthStatus = "checking" | "authenticated" | "unauthenticated";
 
@@ -86,17 +87,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        const res = await fetch("/api/auth/me", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const userData = await getCachedAuthMe(token);
         if (!active) return;
-        if (res.ok) {
-          setAuthStatus("authenticated");
-        } else {
-          localStorage.removeItem("token");
-          localStorage.removeItem("user");
-          setAuthStatus("unauthenticated");
-        }
+        setAuthStatus(userData ? "authenticated" : "unauthenticated");
       } catch {
         if (active) setAuthStatus("unauthenticated");
       }

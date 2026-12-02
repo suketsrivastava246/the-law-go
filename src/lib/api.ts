@@ -8,6 +8,60 @@ export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "";
 export const API_URL = API_BASE;
 export default API_BASE;
 
+let authMeCache: { token: string; user: any; fetchedAt: number } | null = null;
+let authMeInFlight: { token: string; promise: Promise<any | null> } | null = null;
+const AUTH_ME_CACHE_TTL_MS = 15_000;
+
+export function clearAuthMeCache() {
+  authMeCache = null;
+  authMeInFlight = null;
+}
+
+export async function getCachedAuthMe(token: string | null): Promise<any | null> {
+  if (!token) {
+    clearAuthMeCache();
+    return null;
+  }
+
+  if (
+    authMeCache &&
+    authMeCache.token === token &&
+    Date.now() - authMeCache.fetchedAt < AUTH_ME_CACHE_TTL_MS
+  ) {
+    return authMeCache.user;
+  }
+
+  if (authMeInFlight && authMeInFlight.token === token) {
+    return authMeInFlight.promise;
+  }
+
+  const promise = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        if (res.status === 401 && typeof window !== "undefined") {
+          localStorage.removeItem("token");
+          localStorage.removeItem("user");
+        }
+        clearAuthMeCache();
+        return null;
+      }
+      const userData = await res.json();
+      authMeCache = { token, user: userData, fetchedAt: Date.now() };
+      return userData;
+    } catch {
+      return null;
+    } finally {
+      authMeInFlight = null;
+    }
+  })();
+
+  authMeInFlight = { token, promise };
+  return promise;
+}
+
 export async function fetchAPI(endpoint: string, options: RequestInit = {}) {
   // Ensure the endpoint properly leads with /api unless already present
   const cleanEndpoint = endpoint.startsWith("/api")
@@ -42,6 +96,7 @@ export async function fetchAPI(endpoint: string, options: RequestInit = {}) {
     // 401 Unauthorized: gracefully return null and clear stale token without throwing unhandled runtime exceptions
     if (res.status === 401) {
       if (typeof window !== "undefined") {
+        clearAuthMeCache();
         try {
           localStorage.removeItem("token");
         } catch {
