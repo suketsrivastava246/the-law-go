@@ -201,6 +201,11 @@ export default function PaymentPage() {
         }),
       });
 
+      if (!created) {
+        setErrorMsg("Session expired or unauthorized. Please sign in again and retry payment.");
+        return;
+      }
+
       try {
         sessionStorage.removeItem("pending_consultation_booking");
       } catch {

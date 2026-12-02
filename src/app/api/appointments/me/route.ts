@@ -32,11 +32,11 @@ export async function GET(req: Request) {
   const formatted = apps
     .map((a) => {
       const lawyer = db.lawyers.find(
-        (l) => l.id === a.lawyer_id || l.user_id === a.lawyer_id
+        (l) => Number(l.id) === Number(a.lawyer_id) || Number(l.user_id) === Number(a.lawyer_id)
       );
-      const client = db.users.find((u) => u.id === a.client_id);
+      const client = db.users.find((u) => Number(u.id) === Number(a.client_id));
 
-      if (!lawyer || !client) {
+      if (!lawyer && !client) {
         return null;
       }
 
@@ -44,7 +44,7 @@ export async function GET(req: Request) {
 
       return {
         ...a,
-        lawyer_id: lawyer.id,
+        lawyer_id: lawyer?.id ?? a.lawyer_id,
         duration_minutes: sessionState.duration_minutes,
         has_started: sessionState.has_started,
         is_before_start: sessionState.is_before_start,
@@ -55,22 +55,22 @@ export async function GET(req: Request) {
         scheduled_start_at: sessionState.scheduled_start_at,
         scheduled_end_at: sessionState.scheduled_end_at,
         client: {
-          id: client.id,
-          full_name: client.full_name,
-          email: client.email,
-          phone: client.phone || "",
-          avatar_url: client.avatar_url || "",
+          id: client?.id ?? a.client_id,
+          full_name: client?.full_name || `Client #${a.client_id}`,
+          email: client?.email || "",
+          phone: client?.phone || "",
+          avatar_url: client?.avatar_url || "",
         },
         lawyer: {
-          id: lawyer.id,
-          full_name: lawyer.full_name,
-          email: lawyer.email,
-          phone: lawyer.phone || "",
-          specialization: lawyer.specialization,
-          location: lawyer.location || "",
-          bar_number: lawyer.bar_number || "",
-          fee_per_hour: lawyer.fee_per_hour || 0,
-          avatar_url: lawyer.avatar_url || "",
+          id: lawyer?.id ?? a.lawyer_id,
+          full_name: lawyer?.full_name || `Advocate #${a.lawyer_id}`,
+          email: lawyer?.email || "",
+          phone: lawyer?.phone || "",
+          specialization: lawyer?.specialization || a.specialization || "Legal Advisory",
+          location: lawyer?.location || "",
+          bar_number: lawyer?.bar_number || "",
+          fee_per_hour: lawyer?.fee_per_hour || 0,
+          avatar_url: lawyer?.avatar_url || "",
         },
       };
     })

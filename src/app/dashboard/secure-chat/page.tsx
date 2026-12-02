@@ -1404,7 +1404,7 @@ export default function BookedAllotmentSecureChat() {
               {/* Action buttons + Paid Time Pill */}
               <div className="flex items-center gap-1.5 sm:gap-2">
                 <div
-                  className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap ${
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap ${
                     currentExpired
                       ? "bg-rose-950/70 text-rose-300 border-rose-700/70"
                       : currentBeforeStart
@@ -1656,8 +1656,39 @@ export default function BookedAllotmentSecureChat() {
               </div>
             )}
 
-            {/* Scheduled Opening / Disconnect / Session Expired Notice */}
-            {(currentBeforeStart || disconnectNotice || currentExpired) && (
+            {/* Contact Info & Schedule Bar */}
+            <div className="bg-[#182229] px-4 py-2 border-b border-[#222e35] flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-300 shrink-0">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                {currentAllotment.partnerPhone && (
+                  <span className="inline-flex items-center gap-1 text-emerald-300 font-medium">
+                    <Phone className="h-3 w-3" /> {currentAllotment.partnerPhone}
+                  </span>
+                )}
+                {currentAllotment.partnerEmail && (
+                  <span className="inline-flex items-center gap-1 text-gray-300">
+                    <Mail className="h-3 w-3 text-gold" /> {currentAllotment.partnerEmail}
+                  </span>
+                )}
+                {currentAllotment.barNumber && (
+                  <span className="inline-flex items-center gap-1 text-amber-200 font-mono">
+                    <ShieldCheck className="h-3 w-3 text-gold" /> Bar #{currentAllotment.barNumber}
+                  </span>
+                )}
+                {currentAllotment.partnerLocation && (
+                  <span className="inline-flex items-center gap-1 text-gray-400">
+                    <MapPin className="h-3 w-3" /> {currentAllotment.partnerLocation}
+                  </span>
+                )}
+              </div>
+              <div className="inline-flex items-center gap-2 text-gray-300 font-medium">
+                <span className="inline-flex items-center gap-1">
+                  <Calendar className="h-3 w-3 text-gold" /> {currentAllotment.date} • {currentAllotment.timeSlot}
+                </span>
+              </div>
+            </div>
+
+            {/* Scheduled Opening / Live Active / Disconnect / Session Expired Notice */}
+            {currentBeforeStart || disconnectNotice || currentExpired ? (
               <div
                 data-testid={currentBeforeStart ? "session-not-started-banner" : "session-expired-banner"}
                 className={`border-b px-4 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 text-xs ${
@@ -1674,7 +1705,7 @@ export default function BookedAllotmentSecureChat() {
                   />
                   <span>
                     {currentBeforeStart
-                      ? `Consultation locked until scheduled time: ${currentAllotment.date} at ${currentAllotment.timeSlot} (opens in ${formatCountdown(currentStartsInSeconds)}).`
+                      ? `Your consultation with ${currentAllotment.partnerName} will start on ${currentAllotment.date} at ${currentAllotment.timeSlot} (starts in ${formatCountdown(currentStartsInSeconds)}).`
                       : disconnectNotice ||
                         `Paid consultation time with ${currentAllotment.partnerName} is over. Calls are disconnected and chat is disabled.`}
                   </span>
@@ -1687,6 +1718,18 @@ export default function BookedAllotmentSecureChat() {
                     Pay &amp; Book More Time
                   </Link>
                 )}
+              </div>
+            ) : (
+              <div className="bg-emerald-950/50 border-b border-emerald-800/60 px-4 py-2 flex items-center justify-between gap-2 text-xs text-emerald-200 shrink-0">
+                <span className="flex items-center gap-2 font-medium">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                  <span>
+                    Session LIVE with <strong>{currentAllotment.partnerName}</strong> — Chat, Audio Call &amp; Video Call are active.
+                  </span>
+                </span>
+                <span className="font-mono font-bold text-emerald-300 shrink-0">
+                  {formatCountdown(currentRemainingSeconds)} left
+                </span>
               </div>
             )}
 
