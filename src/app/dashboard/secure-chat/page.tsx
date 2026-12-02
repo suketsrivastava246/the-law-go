@@ -336,7 +336,7 @@ export default function BookedAllotmentSecureChat() {
     if (authLoading) return;
     loadAllotments(false);
     if (!currentUser) return;
-    const syncTimer = setInterval(() => loadAllotments(true), 5000);
+    const syncTimer = setInterval(() => loadAllotments(true), 20000);
     return () => clearInterval(syncTimer);
   }, [authLoading, currentUser, activePersona]);
 

@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { db, getAppointmentSessionState, getUserFromRequest, syncFromSupabase } from "@/lib/dataStore";
+import { db, getAppointmentSessionState, getUserFromRequest, syncAppointmentsFromSupabase } from "@/lib/dataStore";
 
 export async function GET(req: Request) {
-  await syncFromSupabase(true);
+  await syncAppointmentsFromSupabase();
   const user = getUserFromRequest(req.headers.get("authorization"));
   if (!user) {
     return NextResponse.json([], { status: 401 });
@@ -74,7 +74,8 @@ export async function GET(req: Request) {
         },
       };
     })
-    .filter(Boolean);
+    .filter(Boolean)
+    .sort((a: any, b: any) => Number(b.id) - Number(a.id));
 
   return NextResponse.json(formatted);
 }

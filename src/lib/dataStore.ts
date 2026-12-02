@@ -534,6 +534,35 @@ export async function syncFromSupabase(force = false): Promise<void> {
   await g.__thelawgo_syncPromise;
 }
 
+export async function syncAppointmentsFromSupabase(): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+
+  // On cold container, ensure users & lawyers are loaded once
+  if (!g.__thelawgo_synced || db.lawyers.length === 0) {
+    await syncFromSupabase();
+    return;
+  }
+
+  try {
+    const { data } = await supabase.from("appointments").select("*");
+    if (data) {
+      const existingById = new Map(db.appointments.map((a) => [Number(a.id), a]));
+      const hydrated = data.map((a: any) => {
+        const prev = existingById.get(Number(a.id));
+        return {
+          ...prev,
+          ...a,
+          payment_status: a.payment_status || prev?.payment_status || "paid",
+          duration_minutes: a.duration_minutes || prev?.duration_minutes || 60,
+        };
+      });
+      mergeArrayInPlace(db.appointments, hydrated);
+    }
+  } catch (err) {
+    console.error("Fast appointment sync warning:", err);
+  }
+}
+
 // Initial sync on startup
 syncFromSupabase();
 
@@ -544,8 +573,18 @@ export async function persistToSupabase(table: string, payload: any) {
     if (table === "lawyers") {
       delete cleanPayload.user;
     }
+    if (table === "appointments") {
+      delete cleanPayload.payment_status;
+      delete cleanPayload.paid_amount;
+      delete cleanPayload.payment_method;
+      delete cleanPayload.payment_reference;
+      delete cleanPayload.paid_at;
+      delete cleanPayload.duration_minutes;
+      delete cleanPayload.session_started_at;
+      delete cleanPayload.session_expires_at;
+    }
 
-    for (let attempt = 0; attempt < 6; attempt++) {
+    for (let attempt = 0; attempt < 15; attempt++) {
       const { error } = await supabase.from(table).upsert(cleanPayload);
       if (!error) return;
 
