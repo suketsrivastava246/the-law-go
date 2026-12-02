@@ -592,7 +592,24 @@ export function getUserFromRequest(authHeader?: string | null): User | null {
   const token = authHeader.replace("Bearer ", "").trim();
   const decoded = verifyToken(token);
   if (!decoded) return null;
-  return db.users.find((u) => u.id === decoded.id) || null;
+
+  const existing = db.users.find(
+    (u) =>
+      Number(u.id) === Number(decoded.id) ||
+      (u.email && decoded.email && u.email.toLowerCase() === decoded.email.toLowerCase())
+  );
+  if (existing) return existing;
+
+  // Fallback to verified HMAC token payload so cold serverless instances never 401 a valid user
+  return {
+    id: decoded.id,
+    email: decoded.email,
+    role: decoded.role,
+    full_name: decoded.email?.split("@")[0] || "Member",
+    phone: "",
+    password_hash: "",
+    is_active: true,
+  };
 }
 
 const DEFAULT_TZ_OFFSET_MINUTES = 330; // IST (+05:30)

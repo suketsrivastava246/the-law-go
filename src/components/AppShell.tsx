@@ -86,6 +86,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      if (active) {
+        setAuthStatus((prev) => (prev === "authenticated" ? "authenticated" : "checking"));
+      }
+
       try {
         const userData = await getCachedAuthMe(token);
         if (!active) return;

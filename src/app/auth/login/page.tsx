@@ -1,5 +1,5 @@
 "use client";
-import API_BASE from "@/lib/api";
+import API_BASE, { clearAuthMeCache } from "@/lib/api";
 
 import Link from "next/link";
 import { Scale, Mail, Lock, LogIn, UserCheck, Shield, Briefcase, Eye, EyeOff } from "lucide-react";
@@ -38,11 +38,18 @@ export default function LoginPage() {
       }
 
       const data = await response.json();
+      clearAuthMeCache();
       localStorage.setItem("token", data.access_token);
       
       // Notify components of auth state change
       window.dispatchEvent(new Event("storage"));
-      if (data.user?.role === "admin") {
+      const redirectParam =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("redirect")
+          : null;
+      if (redirectParam && redirectParam.startsWith("/")) {
+        router.push(redirectParam);
+      } else if (data.user?.role === "admin") {
         router.push("/admin");
       } else {
         router.push("/dashboard");
