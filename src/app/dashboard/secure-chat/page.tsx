@@ -204,6 +204,7 @@ export default function BookedAllotmentSecureChat() {
   const iceFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
   const [callMinimized, setCallMinimized] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const messageInputRef = useRef<HTMLInputElement | null>(null);
   const activeCallRef = useRef(activeCall);
   activeCallRef.current = activeCall;
@@ -425,6 +426,24 @@ export default function BookedAllotmentSecureChat() {
     ? computeRemainingSeconds(currentAllotment, nowMs)
     : 0;
 
+  const tuneVideoSenderQuality = (pc: RTCPeerConnection) => {
+    pc.getSenders().forEach((sender) => {
+      if (sender.track?.kind === "video") {
+        try {
+          const params = sender.getParameters();
+          if (!params.encodings || params.encodings.length === 0) {
+            params.encodings = [{}];
+          }
+          params.encodings[0].maxBitrate = 1_500_000;
+          params.degradationPreference = "maintain-resolution";
+          sender.setParameters(params).catch(() => {});
+        } catch {
+          // ignore unsupported parameter tuning
+        }
+      }
+    });
+  };
+
   const attachStreamsToElements = (forceRemoteRebind = false) => {
     if (localVideoRef.current && localStreamRef.current) {
       if (localVideoRef.current.srcObject !== localStreamRef.current) {
@@ -432,17 +451,39 @@ export default function BookedAllotmentSecureChat() {
       }
       localVideoRef.current.play().catch(() => {});
     }
-    if (remoteVideoRef.current && remoteStreamRef.current) {
+    const isVideoMode = activeCallRef.current?.mode === "video" && !callMinimized;
+    if (remoteVideoRef.current && remoteStreamRef.current && isVideoMode) {
       if (forceRemoteRebind || remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
         remoteVideoRef.current.srcObject = remoteStreamRef.current;
       }
-      remoteVideoRef.current.play().catch(() => {});
+      remoteVideoRef.current.muted = false;
+      remoteVideoRef.current.volume = 1;
+      remoteVideoRef.current
+        .play()
+        .then(() => setAudioBlocked(false))
+        .catch(() => {
+          if (remoteVideoRef.current) {
+            remoteVideoRef.current.muted = true;
+            remoteVideoRef.current.play().catch(() => {});
+          }
+          setAudioBlocked(true);
+        });
     }
     if (remoteAudioRef.current && remoteStreamRef.current) {
-      if (forceRemoteRebind || remoteAudioRef.current.srcObject !== remoteStreamRef.current) {
-        remoteAudioRef.current.srcObject = remoteStreamRef.current;
+      if (isVideoMode) {
+        remoteAudioRef.current.pause();
+        remoteAudioRef.current.srcObject = null;
+      } else {
+        if (forceRemoteRebind || remoteAudioRef.current.srcObject !== remoteStreamRef.current) {
+          remoteAudioRef.current.srcObject = remoteStreamRef.current;
+        }
+        remoteAudioRef.current.muted = false;
+        remoteAudioRef.current.volume = 1;
+        remoteAudioRef.current
+          .play()
+          .then(() => setAudioBlocked(false))
+          .catch(() => setAudioBlocked(true));
       }
-      remoteAudioRef.current.play().catch(() => {});
     }
   };
 
@@ -507,6 +548,7 @@ export default function BookedAllotmentSecureChat() {
     remoteIceQueueRef.current = [];
     setHasRemoteVideo(false);
     setCallMinimized(false);
+    setAudioBlocked(false);
     setActiveCall(null);
 
     if (notifyServer && closingCall?.callId) {
@@ -541,16 +583,36 @@ export default function BookedAllotmentSecureChat() {
       };
     }
 
+    const audioConstraints: MediaTrackConstraints = {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    };
+
     if (mode === "video") {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+          audio: audioConstraints,
+          video: {
+            width: { ideal: 1280, min: 640 },
+            height: { ideal: 720, min: 480 },
+            frameRate: { ideal: 30, max: 30 },
+            facingMode: "user",
+          },
+        });
+        stream.getAudioTracks().forEach((t) => {
+          t.enabled = true;
         });
         return { stream };
       } catch {
         try {
-          const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          const audioOnly = await navigator.mediaDevices.getUserMedia({
+            audio: audioConstraints,
+            video: false,
+          });
+          audioOnly.getAudioTracks().forEach((t) => {
+            t.enabled = true;
+          });
           return {
             stream: audioOnly,
             warning: "Camera unavailable — connected with microphone audio.",
@@ -565,7 +627,13 @@ export default function BookedAllotmentSecureChat() {
     }
 
     try {
-      const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      const audioStream = await navigator.mediaDevices.getUserMedia({
+        audio: audioConstraints,
+        video: false,
+      });
+      audioStream.getAudioTracks().forEach((t) => {
+        t.enabled = true;
+      });
       return { stream: audioStream };
     } catch {
       return {
@@ -669,12 +737,14 @@ export default function BookedAllotmentSecureChat() {
 
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "connected") {
+        tuneVideoSenderQuality(pc);
         setActiveCall((prev) => (prev ? { ...prev, status: "connected" } : prev));
       }
     };
 
     pc.oniceconnectionstatechange = () => {
       if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
+        tuneVideoSenderQuality(pc);
         setActiveCall((prev) => (prev ? { ...prev, status: "connected" } : prev));
       }
     };
@@ -1791,8 +1861,8 @@ export default function BookedAllotmentSecureChat() {
             {/* Active Live WebRTC Call (Full-Screen WhatsApp-Style View + Minimizable Bar) */}
             {activeCall && activeCall.key === currentAllotment.id && !currentExpired && (
               <>
-                {/* Hidden/Background audio player so WebRTC audio plays in both voice & video modes */}
-                <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+                {/* Background audio player for voice mode / minimized call (not display:none so browsers don't suspend audio) */}
+                <audio ref={remoteAudioRef} autoPlay playsInline className="sr-only" />
 
                 {callMinimized ? (
                   <div
@@ -1874,15 +1944,26 @@ export default function BookedAllotmentSecureChat() {
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => setCallMinimized(true)}
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#202c33] hover:bg-[#2a3942] text-gray-200 border border-white/10 flex items-center gap-1.5 transition shrink-0"
-                        title="Minimize to chat"
-                      >
-                        <Minimize2 className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">Back to Chat</span>
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {audioBlocked && (
+                          <button
+                            type="button"
+                            onClick={() => attachStreamsToElements(true)}
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 animate-pulse transition"
+                          >
+                            Tap to Enable Sound
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setCallMinimized(true)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#202c33] hover:bg-[#2a3942] text-gray-200 border border-white/10 flex items-center gap-1.5 transition shrink-0"
+                          title="Minimize to chat"
+                        >
+                          <Minimize2 className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">Back to Chat</span>
+                        </button>
+                      </div>
                     </div>
 
                     {activeCall.mediaWarning && (
@@ -1899,10 +1980,9 @@ export default function BookedAllotmentSecureChat() {
                             ref={remoteVideoRef}
                             autoPlay
                             playsInline
-                            muted
                             onPlaying={() => setHasRemoteVideo(true)}
                             onLoadedData={() => setHasRemoteVideo(true)}
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-contain bg-black"
                           />
                           {activeCall.status !== "connected" && !hasRemoteVideo && (
                             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-6 bg-[#07110e]/75">
