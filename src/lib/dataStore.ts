@@ -519,7 +519,7 @@ export async function syncFromSupabase(force = false): Promise<void> {
       }
       if (mRes.data && mRes.data.length > 0) {
         const chatMsgs = mRes.data.filter(
-          (m: any) => m.conversation_key !== "__call_signal__"
+          (m: any) => m.conversation_key !== "__call_signal__" && m.conversation_key !== "__call_ice__"
         );
         const callSignals = mRes.data
           .filter(
@@ -584,17 +584,72 @@ export async function syncCallsFromSupabase(): Promise<void> {
   try {
     const { data, error } = await supabase
       .from("messages")
-      .select("id, attachment")
-      .eq("conversation_key", "__call_signal__");
+      .select("id, conversation_key, text, attachment")
+      .in("conversation_key", ["__call_signal__", "__call_ice__"]);
     if (error || !data) return;
 
     const remoteCalls = data
-      .map((row: any) => row.attachment as CallSignalSession | null)
-      .filter((c): c is CallSignalSession => Boolean(c && c.id));
+      .filter((row: any) => row.conversation_key === "__call_signal__")
+      .map((row: any) => {
+        const c = row.attachment as CallSignalSession | null;
+        if (!c || !c.id) return null;
+        return {
+          ...c,
+          caller_candidates: Array.isArray(c.caller_candidates) ? [...c.caller_candidates] : [],
+          callee_candidates: Array.isArray(c.callee_candidates) ? [...c.callee_candidates] : [],
+        };
+      })
+      .filter((c): c is CallSignalSession => Boolean(c));
+
+    const byId = new Map(remoteCalls.map((c) => [c.id, c]));
+    for (const row of data) {
+      if (row.conversation_key !== "__call_ice__") continue;
+      const call = byId.get(row.text);
+      const payload = row.attachment as { side?: "caller" | "callee"; candidates?: CallIceCandidatePayload[] } | null;
+      if (!call || !payload || !Array.isArray(payload.candidates)) continue;
+      const target = payload.side === "caller" ? call.caller_candidates : call.callee_candidates;
+      const seen = new Set(target.map((x) => `${x.candidate}|${x.sdpMid ?? ""}|${x.sdpMLineIndex ?? ""}`));
+      for (const cand of payload.candidates) {
+        if (!cand?.candidate) continue;
+        const k = `${cand.candidate}|${cand.sdpMid ?? ""}|${cand.sdpMLineIndex ?? ""}`;
+        if (!seen.has(k)) {
+          seen.add(k);
+          target.push(cand);
+        }
+      }
+    }
 
     mergeArrayInPlace(db.calls, remoteCalls);
   } catch (err) {
     console.error("Call sync warning:", err);
+  }
+}
+
+export async function persistIceBatchToSupabase(
+  call: CallSignalSession,
+  side: "caller" | "callee",
+  candidates: CallIceCandidatePayload[]
+): Promise<void> {
+  if (!isSupabaseConfigured || !supabase || !call?.id || candidates.length === 0) return;
+  try {
+    const nowIso = new Date().toISOString();
+    const { error } = await supabase.from("messages").insert({
+      id: `ice-${call.id}-${side}-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+      conversation_key: "__call_ice__",
+      appointment_id: null,
+      sender_role: side === "caller" ? (call.caller_role === "lawyer" ? "lawyer" : "client") : (call.caller_role === "lawyer" ? "client" : "lawyer"),
+      sender_name: side === "caller" ? call.caller_name : call.callee_name,
+      text: call.id,
+      time: nowIso,
+      status: "sent",
+      attachment: { side, candidates },
+      created_at: nowIso,
+    });
+    if (error) {
+      console.error("Supabase ICE insert warning:", error.message);
+    }
+  } catch (err) {
+    console.error("Failed to persist ICE batch:", err);
   }
 }
 
@@ -625,6 +680,7 @@ export async function deleteCallFromSupabase(callId: string): Promise<void> {
   if (!isSupabaseConfigured || !supabase || !callId) return;
   try {
     await supabase.from("messages").delete().eq("id", callId);
+    await supabase.from("messages").delete().eq("conversation_key", "__call_ice__").eq("text", callId);
   } catch {
     // ignore cleanup errors
   }

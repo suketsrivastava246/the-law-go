@@ -3,12 +3,13 @@ import API_BASE from "@/lib/api";
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
 import { 
   ArrowLeft, Video, VideoOff, Phone, Paperclip, Send, Shield, Lock, FileText, 
   Download, Search, Check, CheckCheck, User, Calendar, 
   Clock, Mail, MapPin, X, Scale, Briefcase, Award, ShieldCheck, 
   RefreshCw, Mic, MicOff, PhoneOff, PhoneIncoming, AlertCircle,
-  PanelLeftClose, PanelLeftOpen, Eye
+  PanelLeftClose, PanelLeftOpen, Eye, Maximize2, Minimize2
 } from "lucide-react";
 import { fetchAPI } from "@/lib/api";
 
@@ -17,25 +18,15 @@ const RTC_CONFIG: RTCConfiguration = {
     { urls: "stun:stun.l.google.com:19302" },
     { urls: "stun:stun1.l.google.com:19302" },
     { urls: "stun:stun2.l.google.com:19302" },
-    { urls: "stun:openrelay.metered.ca:80" },
-    {
-      urls: "turn:openrelay.metered.ca:80",
-      username: "openrelayproject",
-      credential: "openrelayproject",
-    },
-    {
-      urls: "turn:openrelay.metered.ca:443",
-      username: "openrelayproject",
-      credential: "openrelayproject",
-    },
-    {
-      urls: "turns:openrelay.metered.ca:443",
-      username: "openrelayproject",
-      credential: "openrelayproject",
-    },
+    { urls: "stun:stun.cloudflare.com:3478" },
   ],
   iceCandidatePoolSize: 10,
 };
+
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+const supabaseBrowser =
+  SUPABASE_URL && SUPABASE_ANON_KEY ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
 interface ChatAllotment {
   id: string; // conversation key e.g. "lawyer-1_client-2"
@@ -208,8 +199,12 @@ export default function BookedAllotmentSecureChat() {
   const appliedIceCountRef = useRef<number>(0);
   const appliedRemoteAnswerRef = useRef<boolean>(false);
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const remoteIceQueueRef = useRef<RTCIceCandidateInit[]>([]);
+  const callChannelRef = useRef<RealtimeChannel | null>(null);
   const iceFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
+  const [callMinimized, setCallMinimized] = useState(false);
+  const messageInputRef = useRef<HTMLInputElement | null>(null);
   const activeCallRef = useRef(activeCall);
   activeCallRef.current = activeCall;
 
@@ -453,9 +448,21 @@ export default function BookedAllotmentSecureChat() {
 
   useEffect(() => {
     if (activeCall) {
-      attachStreamsToElements();
+      attachStreamsToElements(true);
     }
-  }, [activeCall]);
+  }, [activeCall, callMinimized]);
+
+  const flushRemoteIceQueue = async (pc: RTCPeerConnection) => {
+    if (!pc.remoteDescription || remoteIceQueueRef.current.length === 0) return;
+    const queued = remoteIceQueueRef.current.splice(0, remoteIceQueueRef.current.length);
+    for (const cand of queued) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(cand));
+      } catch {
+        // ignore duplicate/late ICE
+      }
+    }
+  };
 
   const teardownCall = async (notifyServer = true, expired = false) => {
     const closingCall = activeCallRef.current;
@@ -485,10 +492,21 @@ export default function BookedAllotmentSecureChat() {
       clearTimeout(iceFlushTimerRef.current);
       iceFlushTimerRef.current = null;
     }
+    if (callChannelRef.current && supabaseBrowser) {
+      if (notifyServer) {
+        callChannelRef.current
+          .send({ type: "broadcast", event: "call-signal", payload: { type: "end", expired } })
+          .catch(() => {});
+      }
+      supabaseBrowser.removeChannel(callChannelRef.current);
+      callChannelRef.current = null;
+    }
     appliedIceCountRef.current = 0;
     appliedRemoteAnswerRef.current = false;
     pendingIceRef.current = [];
+    remoteIceQueueRef.current = [];
     setHasRemoteVideo(false);
+    setCallMinimized(false);
     setActiveCall(null);
 
     if (notifyServer && closingCall?.callId) {
@@ -560,6 +578,15 @@ export default function BookedAllotmentSecureChat() {
   const flushIceCandidates = (callId: string | undefined) => {
     if (!callId || pendingIceRef.current.length === 0) return;
     const batch = pendingIceRef.current.splice(0, pendingIceRef.current.length);
+    if (callChannelRef.current) {
+      callChannelRef.current
+        .send({
+          type: "broadcast",
+          event: "call-signal",
+          payload: { type: "ice", candidates: batch, role: activeCallRef.current?.role },
+        })
+        .catch(() => {});
+    }
     fetchAPI("/calls", {
       method: "POST",
       body: JSON.stringify({
@@ -720,6 +747,7 @@ export default function BookedAllotmentSecureChat() {
         ) {
           appliedRemoteAnswerRef.current = true;
           await pc.setRemoteDescription(new RTCSessionDescription(call.answer));
+          await flushRemoteIceQueue(pc);
           setActiveCall((prev) =>
             prev && prev.callId === current.callId ? { ...prev, status: "connecting" } : prev
           );
@@ -747,6 +775,68 @@ export default function BookedAllotmentSecureChat() {
     const id = setInterval(pollCalls, intervalMs);
     return () => clearInterval(id);
   }, [currentUser, allotments, Boolean(activeCall)]);
+
+  // Instant Supabase Realtime Broadcast channel for sub-second WebRTC Answer & ICE delivery
+  useEffect(() => {
+    if (!supabaseBrowser || !activeCall?.callId) return;
+    const callId = activeCall.callId;
+    const ch = supabaseBrowser
+      .channel(`tlg-call-${callId}`, { config: { broadcast: { self: false } } })
+      .on("broadcast", { event: "call-signal" }, async ({ payload }) => {
+        const current = activeCallRef.current;
+        const pc = pcRef.current;
+        if (!current || current.callId !== callId || !payload) return;
+
+        if (payload.type === "end") {
+          await teardownCall(false, Boolean(payload.expired));
+          setDisconnectNotice(
+            payload.expired
+              ? `Call disconnected automatically: paid consultation time with ${current.partnerName} is over.`
+              : `${current.partnerName} ended the call.`
+          );
+          return;
+        }
+
+        if (!pc) return;
+
+        if (payload.type === "answer" && current.role === "caller" && payload.answer && !appliedRemoteAnswerRef.current) {
+          appliedRemoteAnswerRef.current = true;
+          try {
+            await pc.setRemoteDescription(new RTCSessionDescription(payload.answer));
+            await flushRemoteIceQueue(pc);
+            setActiveCall((prev) =>
+              prev && prev.callId === callId ? { ...prev, status: "connecting" } : prev
+            );
+          } catch {
+            // fallback handled by pollCalls
+          }
+        }
+
+        if (payload.type === "ice" && Array.isArray(payload.candidates)) {
+          for (const cand of payload.candidates) {
+            if (!cand?.candidate) continue;
+            if (pc.remoteDescription) {
+              try {
+                await pc.addIceCandidate(new RTCIceCandidate(cand));
+              } catch {
+                // ignore duplicate ICE
+              }
+            } else {
+              remoteIceQueueRef.current.push(cand);
+            }
+          }
+        }
+      })
+      .subscribe();
+
+    callChannelRef.current = ch;
+    return () => {
+      if (callChannelRef.current === ch) {
+        callChannelRef.current = null;
+      }
+      supabaseBrowser.removeChannel(ch);
+    };
+  }, [activeCall?.callId]);
 
   // Auto-disconnect call, lock chat, and pop up warning modals for early access, low time, or session ended
   useEffect(() => {
@@ -990,14 +1080,35 @@ export default function BookedAllotmentSecureChat() {
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
 
+      const answerPayload = pc.localDescription?.toJSON() || answer;
       const res = await fetchAPI("/calls", {
         method: "POST",
         body: JSON.stringify({
           action: "answer",
           call_id: callToAccept.id,
-          answer: pc.localDescription?.toJSON() || answer,
+          answer: answerPayload,
         }),
       });
+
+      if (supabaseBrowser) {
+        const tempCh = supabaseBrowser.channel(`tlg-call-${callToAccept.id}`, {
+          config: { broadcast: { self: false } },
+        });
+        tempCh.subscribe((status) => {
+          if (status === "SUBSCRIBED") {
+            tempCh
+              .send({
+                type: "broadcast",
+                event: "call-signal",
+                payload: { type: "answer", answer: answerPayload },
+              })
+              .catch(() => {})
+              .finally(() => {
+                setTimeout(() => supabaseBrowser.removeChannel(tempCh), 1000);
+              });
+          }
+        });
+      }
 
       const updatedCall = res?.call;
       if (updatedCall?.caller_candidates?.length) {
@@ -1010,6 +1121,7 @@ export default function BookedAllotmentSecureChat() {
         }
         appliedIceCountRef.current = updatedCall.caller_candidates.length;
       }
+      flushIceCandidates(callToAccept.id);
 
       setDisconnectNotice("");
       setActiveCall({
@@ -1132,9 +1244,25 @@ export default function BookedAllotmentSecureChat() {
         type: file.type || "application/octet-stream",
         data_url: String(reader.result || ""),
       });
+      setTimeout(() => messageInputRef.current?.focus(), 60);
     };
     reader.readAsDataURL(file);
   };
+
+  useEffect(() => {
+    if (!pendingAttachment || currentLocked || (activeCall && !callMinimized)) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Enter" && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey) {
+        const activeTag = document.activeElement?.tagName?.toLowerCase();
+        if (activeTag !== "textarea" && activeTag !== "input") {
+          ev.preventDefault();
+          handleSendMessage();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pendingAttachment, currentLocked, activeCall, callMinimized, sending]);
 
   const handleSendMessage = async (e?: React.FormEvent, customText?: string) => {
     if (e) e.preventDefault();
@@ -1660,127 +1788,226 @@ export default function BookedAllotmentSecureChat() {
               </div>
             )}
 
-            {/* Active Live WebRTC Call Panel (Auto-disconnects when paid time hits 00:00) */}
+            {/* Active Live WebRTC Call (Full-Screen WhatsApp-Style View + Minimizable Bar) */}
             {activeCall && activeCall.key === currentAllotment.id && !currentExpired && (
-              <div
-                data-testid="active-call-panel"
-                className="bg-[#0b1f1a] border-b border-emerald-700/60 px-4 py-3 space-y-3 shrink-0"
-              >
+              <>
                 {/* Hidden/Background audio player so WebRTC audio plays in both voice & video modes */}
                 <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
 
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={`w-2.5 h-2.5 rounded-full ${
-                        activeCall.status === "connected"
-                          ? "bg-emerald-400"
-                          : "bg-amber-400 animate-ping"
-                      }`}
-                    />
-                    <div>
-                      <p className="text-xs font-bold text-emerald-200 flex items-center gap-2">
-                        {activeCall.mode === "video" ? <Video className="h-3.5 w-3.5" /> : <Phone className="h-3.5 w-3.5" />}
-                        <span>
-                          Live {activeCall.mode === "video" ? "Video" : "Voice"} Call with {currentAllotment.partnerName}
-                        </span>
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/70 uppercase">
-                          {activeCall.status === "ringing"
-                            ? "Ringing..."
-                            : activeCall.status === "connecting"
-                            ? "Connecting..."
-                            : "Connected P2P"}
-                        </span>
-                      </p>
-                      <p className="text-[11px] text-emerald-300/80">
-                        Remaining paid time: <span className="font-mono font-bold">{formatCountdown(currentRemainingSeconds)}</span> • Auto-disconnects at 00:00
-                      </p>
-                      {activeCall.mediaWarning && (
-                        <p className="text-[10px] text-amber-300 mt-0.5">{activeCall.mediaWarning}</p>
-                      )}
+                {callMinimized ? (
+                  <div
+                    data-testid="active-call-panel"
+                    className="bg-emerald-950/90 border-b border-emerald-700/60 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`w-2.5 h-2.5 rounded-full ${
+                          activeCall.status === "connected"
+                            ? "bg-emerald-400"
+                            : "bg-amber-400 animate-ping"
+                        }`}
+                      />
+                      <span className="text-xs font-bold text-emerald-200">
+                        {activeCall.mode === "video" ? "Video" : "Voice"} Call with {currentAllotment.partnerName}
+                      </span>
+                      <span className="text-[11px] font-mono text-emerald-300">
+                        {formatCountdown(currentRemainingSeconds)}
+                      </span>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleToggleMute}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition ${
-                        activeCall.muted
-                          ? "bg-amber-900/70 text-amber-200 border-amber-700"
-                          : "bg-[#202c33] text-gray-200 border-[#2a3942] hover:bg-[#2a3942]"
-                      }`}
-                    >
-                      {activeCall.muted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                      {activeCall.muted ? "Unmute" : "Mute"}
-                    </button>
-                    {activeCall.mode === "video" && (
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={handleToggleCamera}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition ${
-                          activeCall.cameraOff
-                            ? "bg-amber-900/70 text-amber-200 border-amber-700"
-                            : "bg-[#202c33] text-gray-200 border-[#2a3942] hover:bg-[#2a3942]"
-                        }`}
+                        onClick={() => setCallMinimized(false)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-slate-950 flex items-center gap-1.5 transition"
                       >
-                        {activeCall.cameraOff ? <VideoOff className="h-3.5 w-3.5" /> : <Video className="h-3.5 w-3.5" />}
-                        {activeCall.cameraOff ? "Cam Off" : "Cam On"}
+                        <Maximize2 className="h-3.5 w-3.5" /> Open Call Screen
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleEndCallOnly}
-                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white flex items-center gap-1.5 transition"
-                    >
-                      <PhoneOff className="h-3.5 w-3.5" /> Disconnect Call
-                    </button>
+                      <button
+                        type="button"
+                        onClick={handleToggleMute}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#202c33] text-gray-200 border border-[#2a3942]"
+                      >
+                        {activeCall.muted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleEndCallOnly}
+                        className="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white flex items-center gap-1.5 transition"
+                      >
+                        <PhoneOff className="h-3.5 w-3.5" /> End
+                      </button>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div
+                    data-testid="active-call-panel"
+                    className="fixed inset-0 z-50 bg-[#0b141a] text-white flex flex-col"
+                  >
+                    {/* Top WhatsApp-style Call Header */}
+                    <div className="bg-[#111b21]/90 backdrop-blur-md border-b border-white/10 px-4 sm:px-6 py-3 flex items-center justify-between gap-3 shrink-0">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-full bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 font-bold flex items-center justify-center shrink-0">
+                          {currentAllotment.partnerAvatar}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                              {currentAllotment.partnerName}
+                            </h3>
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold uppercase">
+                              {activeCall.status === "ringing"
+                                ? "Ringing..."
+                                : activeCall.status === "connecting"
+                                ? "Connecting..."
+                                : "Connected"}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-emerald-300/80 flex items-center gap-2">
+                            <span className="inline-flex items-center gap-1">
+                              <Lock className="h-3 w-3" /> End-to-End Encrypted
+                            </span>
+                            <span>•</span>
+                            <span className="font-mono font-bold">
+                              {formatCountdown(currentRemainingSeconds)} left
+                            </span>
+                          </p>
+                        </div>
+                      </div>
 
-                {/* Live Video Stage when in Video Call mode */}
-                {activeCall.mode === "video" && (
-                  <div className="relative w-full h-52 sm:h-64 rounded-xl bg-[#07110e] border border-emerald-800/60 overflow-hidden flex items-center justify-center">
-                    <video
-                      ref={remoteVideoRef}
-                      autoPlay
-                      playsInline
-                      muted
-                      onPlaying={() => setHasRemoteVideo(true)}
-                      onLoadedData={() => setHasRemoteVideo(true)}
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-                      {activeCall.status !== "connected" && !hasRemoteVideo && (
-                        <div className="bg-black/60 backdrop-blur-xs px-4 py-2 rounded-xl border border-white/10">
-                          <p className="text-xs font-semibold text-white">
+                      <button
+                        type="button"
+                        onClick={() => setCallMinimized(true)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#202c33] hover:bg-[#2a3942] text-gray-200 border border-white/10 flex items-center gap-1.5 transition shrink-0"
+                        title="Minimize to chat"
+                      >
+                        <Minimize2 className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">Back to Chat</span>
+                      </button>
+                    </div>
+
+                    {activeCall.mediaWarning && (
+                      <div className="bg-amber-950/80 border-b border-amber-700/50 px-4 py-1.5 text-center text-xs text-amber-200">
+                        {activeCall.mediaWarning}
+                      </div>
+                    )}
+
+                    {/* Main Full-Screen Stage */}
+                    <div className="relative flex-1 bg-[#07110e] overflow-hidden flex items-center justify-center">
+                      {activeCall.mode === "video" ? (
+                        <>
+                          <video
+                            ref={remoteVideoRef}
+                            autoPlay
+                            playsInline
+                            muted
+                            onPlaying={() => setHasRemoteVideo(true)}
+                            onLoadedData={() => setHasRemoteVideo(true)}
+                            className="w-full h-full object-cover"
+                          />
+                          {activeCall.status !== "connected" && !hasRemoteVideo && (
+                            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-6 bg-[#07110e]/75">
+                              <div className="w-24 h-24 rounded-full bg-emerald-600/20 border-2 border-emerald-500/50 text-emerald-300 text-3xl font-bold flex items-center justify-center mb-4 animate-pulse">
+                                {currentAllotment.partnerAvatar}
+                              </div>
+                              <p className="text-lg font-bold text-white">{currentAllotment.partnerName}</p>
+                              <p className="text-xs sm:text-sm text-emerald-300 mt-1">
+                                {activeCall.status === "ringing"
+                                  ? `Calling ${currentAllotment.partnerName}...`
+                                  : `Connecting video & audio stream...`}
+                              </p>
+                            </div>
+                          )}
+
+                          {/* Local Self-View PiP */}
+                          <div className="absolute bottom-24 right-4 sm:right-6 w-32 sm:w-48 h-24 sm:h-36 rounded-2xl bg-[#111b21] border-2 border-emerald-500/70 overflow-hidden shadow-2xl flex items-center justify-center">
+                            <video
+                              ref={localVideoRef}
+                              autoPlay
+                              playsInline
+                              muted
+                              className={`w-full h-full object-cover scale-x-[-1] ${
+                                activeCall.cameraOff ? "opacity-0" : "opacity-100"
+                              }`}
+                            />
+                            <span className="absolute bottom-1.5 left-2 text-[10px] bg-black/60 px-1.5 py-0.5 rounded text-white font-semibold">
+                              You
+                            </span>
+                            {activeCall.cameraOff && (
+                              <span className="absolute text-xs text-gray-300 font-semibold">
+                                Camera Off
+                              </span>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="flex flex-col items-center justify-center text-center px-6">
+                          <div className="w-28 h-28 rounded-full bg-emerald-600/20 border-2 border-emerald-500/60 text-emerald-300 text-4xl font-bold flex items-center justify-center mb-5 shadow-2xl">
+                            {currentAllotment.partnerAvatar}
+                          </div>
+                          <h2 className="text-xl font-bold text-white">{currentAllotment.partnerName}</h2>
+                          <p className="text-sm text-emerald-300 mt-1.5">
                             {activeCall.status === "ringing"
-                              ? `Calling ${currentAllotment.partnerName}...`
-                              : `Establishing encrypted video stream...`}
+                              ? "Ringing..."
+                              : activeCall.status === "connecting"
+                              ? "Connecting voice call..."
+                              : "Voice Call Connected"}
                           </p>
                         </div>
                       )}
-                    </div>
 
-                    {/* Local Self-View PiP */}
-                    <div className="absolute bottom-2.5 right-2.5 w-28 sm:w-36 h-20 sm:h-24 rounded-lg bg-[#111b21] border border-emerald-500/60 overflow-hidden shadow-lg flex items-center justify-center">
-                      <video
-                        ref={localVideoRef}
-                        autoPlay
-                        playsInline
-                        muted
-                        className={`w-full h-full object-cover scale-x-[-1] ${
-                          activeCall.cameraOff ? "opacity-0" : "opacity-100"
-                        }`}
-                      />
-                      {activeCall.cameraOff && (
-                        <span className="absolute text-[10px] text-gray-300 font-semibold">
-                          Camera Off
-                        </span>
-                      )}
+                      {/* Floating WhatsApp-Style Bottom Call Controls */}
+                      <div className="absolute bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-3 sm:gap-4 bg-[#111b21]/90 backdrop-blur-md border border-white/10 px-5 py-3 rounded-full shadow-2xl">
+                        <button
+                          type="button"
+                          onClick={handleToggleMute}
+                          className={`p-3.5 rounded-full transition border ${
+                            activeCall.muted
+                              ? "bg-amber-600 text-white border-amber-500"
+                              : "bg-[#202c33] text-white border-white/10 hover:bg-[#2a3942]"
+                          }`}
+                          title={activeCall.muted ? "Unmute Mic" : "Mute Mic"}
+                        >
+                          {activeCall.muted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+                        </button>
+
+                        {activeCall.mode === "video" && (
+                          <button
+                            type="button"
+                            onClick={handleToggleCamera}
+                            className={`p-3.5 rounded-full transition border ${
+                              activeCall.cameraOff
+                                ? "bg-amber-600 text-white border-amber-500"
+                                : "bg-[#202c33] text-white border-white/10 hover:bg-[#2a3942]"
+                            }`}
+                            title={activeCall.cameraOff ? "Turn Camera On" : "Turn Camera Off"}
+                          >
+                            {activeCall.cameraOff ? <VideoOff className="h-5 w-5" /> : <Video className="h-5 w-5" />}
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setCallMinimized(true)}
+                          className="p-3.5 rounded-full bg-[#202c33] hover:bg-[#2a3942] text-white border border-white/10 transition"
+                          title="Open Chat While On Call"
+                        >
+                          <Minimize2 className="h-5 w-5" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleEndCallOnly}
+                          className="px-5 py-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center gap-2 transition shadow-lg"
+                          title="End Call"
+                        >
+                          <PhoneOff className="h-5 w-5" />
+                          <span className="text-xs sm:text-sm">End Call</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
-              </div>
+              </>
             )}
 
             {/* Contact Info & Schedule Bar */}
@@ -2064,6 +2291,7 @@ export default function BookedAllotmentSecureChat() {
                 </button>
 
                 <input 
+                  ref={messageInputRef}
                   type="text" 
                   value={inputText}
                   disabled={currentLocked}

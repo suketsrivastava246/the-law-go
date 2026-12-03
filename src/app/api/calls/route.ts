@@ -8,6 +8,7 @@ import {
   getAppointmentSessionState,
   getUserFromRequest,
   persistCallToSupabase,
+  persistIceBatchToSupabase,
   persistToSupabase,
   syncCallsFromSupabase,
   syncFromSupabase,
@@ -365,11 +366,11 @@ export async function POST(req: Request) {
         ? [candidate]
         : [];
       if (incomingCandidates.length > 0) {
-        const target =
-          call.caller_user_id === user.id ? call.caller_candidates : call.callee_candidates;
+        const side: "caller" | "callee" = call.caller_user_id === user.id ? "caller" : "callee";
+        const target = side === "caller" ? call.caller_candidates : call.callee_candidates;
         if (appendUniqueIceCandidates(target, incomingCandidates)) {
           call.updated_at = nowIso;
-          await persistCallToSupabase(call);
+          await persistIceBatchToSupabase(call, side, incomingCandidates);
         }
       }
       return NextResponse.json({ call });
