@@ -49,7 +49,7 @@ const UPI_OPTIONS = [
   { id: "upi_id", name: "Any UPI ID / VPA", badge: "@upi", desc: "Enter any custom UPI ID" },
 ] as const;
 
-const UPI_SUFFIXES = ["@okicici", "@oksbi", "@okhdfcbank", "@ybl", "@ibl", "@axl", "@paytm", "@upi"];
+const UPI_SUFFIXES = ["@mbk", "@okicici", "@oksbi", "@okhdfcbank", "@ybl", "@ibl", "@axl", "@paytm", "@upi"];
 
 const BANKS = [
   "HDFC Bank",
@@ -62,7 +62,7 @@ const BANKS = [
   "Yes Bank",
 ];
 
-const MERCHANT_VPA = "thelawgo@icici";
+const MERCHANT_VPA = "9905953663@mbk";
 
 export default function PaymentPage() {
   const [draft, setDraft] = useState<PendingBooking | null>(null);
@@ -132,9 +132,9 @@ export default function PaymentPage() {
     }
   };
 
-  // Auto-generate QR when user chooses "Scan & Pay QR" option if not yet generated
+  // Auto-generate QR & UPI deep link whenever UPI payment category is active
   useEffect(() => {
-    if (draft && category === "upi" && selectedUpiOption === "qr" && !qrDataUrl) {
+    if (draft && category === "upi" && !qrDataUrl) {
       generateUpiQr();
     }
   }, [draft, category, selectedUpiOption]);
