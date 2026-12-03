@@ -7,7 +7,8 @@ import {
   ArrowLeft, Video, VideoOff, Phone, Paperclip, Send, Shield, Lock, FileText, 
   Download, Search, Check, CheckCheck, User, Calendar, 
   Clock, Mail, MapPin, X, Scale, Briefcase, Award, ShieldCheck, 
-  RefreshCw, Mic, MicOff, PhoneOff, PhoneIncoming, AlertCircle
+  RefreshCw, Mic, MicOff, PhoneOff, PhoneIncoming, AlertCircle,
+  PanelLeftClose, PanelLeftOpen
 } from "lucide-react";
 import { fetchAPI } from "@/lib/api";
 
@@ -133,6 +134,7 @@ export default function BookedAllotmentSecureChat() {
   const [inputText, setInputText] = useState("");
   const [sending, setSending] = useState(false);
   const [showProfileDrawer, setShowProfileDrawer] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
   // Live paid timer & WebRTC active/incoming call state
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -1155,20 +1157,26 @@ export default function BookedAllotmentSecureChat() {
   return (
     <div className="h-full w-full bg-[#111b21] text-slate-100 flex flex-col md:flex-row overflow-hidden font-sans select-none">
       
-      {/* ================= LEFT SIDEBAR (BOOKED ALLOTMENT LIST ONLY) ================= */}
-      <aside className={`w-full md:w-96 lg:w-[400px] bg-[#111b21] border-r border-[#222e35] flex flex-col shrink-0 h-full ${showProfileDrawer ? 'hidden lg:flex' : 'flex'}`}>
+      {/* ================= LEFT SIDEBAR (SLIDING BOOKED ALLOTMENT LIST) ================= */}
+      <aside
+        className={`bg-[#111b21] flex flex-col shrink-0 h-full transition-all duration-300 ease-in-out overflow-hidden ${
+          sidebarOpen
+            ? "w-full md:w-96 lg:w-[400px] border-r border-[#222e35] opacity-100"
+            : "w-0 border-r-0 opacity-0 pointer-events-none"
+        } ${showProfileDrawer ? "hidden lg:flex" : "flex"}`}
+      >
         
         {/* Sidebar Header */}
-        <div className="bg-[#202c33] px-4 py-3 flex items-center justify-between border-b border-[#2a3942]">
-          <div className="flex items-center gap-3">
+        <div className="bg-[#202c33] px-4 py-3 flex items-center justify-between border-b border-[#2a3942] min-w-[280px]">
+          <div className="flex items-center gap-3 min-w-0">
             <Link 
               href="/dashboard" 
-              className="p-2 text-gray-300 hover:text-white hover:bg-[#2a3942] rounded-full transition" 
+              className="p-2 text-gray-300 hover:text-white hover:bg-[#2a3942] rounded-full transition shrink-0" 
               title="Return to Dashboard"
             >
               <ArrowLeft className="h-5 w-5" />
             </Link>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-10 h-10 rounded-full bg-primary text-gold border border-gold/40 flex items-center justify-center font-bold text-sm shadow-sm overflow-hidden shrink-0">
                 {myAvatarUrl ? (
                   <img src={myAvatarUrl} alt={currentUser.full_name} className="w-full h-full object-cover" />
@@ -1176,8 +1184,8 @@ export default function BookedAllotmentSecureChat() {
                   getInitials(currentUser?.full_name || (activePersona === "lawyer" ? "Advocate" : "Client"))
                 )}
               </div>
-              <div>
-                <h2 className="font-semibold text-sm text-slate-100 leading-tight">
+              <div className="min-w-0">
+                <h2 className="font-semibold text-sm text-slate-100 leading-tight truncate">
                   {currentUser?.full_name || (activePersona === "lawyer" ? "Advocate Portal" : "Client Portal")}
                 </h2>
                 <span className="text-[11px] text-emerald-400 font-medium flex items-center gap-1">
@@ -1187,6 +1195,16 @@ export default function BookedAllotmentSecureChat() {
               </div>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            className="p-2 text-gray-300 hover:text-white hover:bg-[#2a3942] rounded-lg transition shrink-0"
+            title="Slide sidebar closed"
+            aria-label="Slide sidebar closed"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </button>
         </div>
 
         {/* Section Notice: Strictly Booked Consultations Only */}
@@ -1359,11 +1377,23 @@ export default function BookedAllotmentSecureChat() {
           <>
             {/* WhatsApp Top Header Bar */}
             <header className="bg-[#202c33] px-4 py-3 flex items-center justify-between border-b border-[#2a3942] shrink-0 z-10 shadow-xs">
-              <div 
-                onClick={() => setShowProfileDrawer(!showProfileDrawer)}
-                className="flex items-center gap-3 cursor-pointer group"
-                title="Click to view full allotment details"
-              >
+              <div className="flex items-center gap-2.5 min-w-0">
+                {!sidebarOpen && (
+                  <button
+                    type="button"
+                    onClick={() => setSidebarOpen(true)}
+                    className="p-2 text-gray-300 hover:text-white hover:bg-[#2a3942] rounded-lg transition shrink-0"
+                    title="Slide sidebar open"
+                    aria-label="Slide sidebar open"
+                  >
+                    <PanelLeftOpen className="h-4 w-4" />
+                  </button>
+                )}
+                <div 
+                  onClick={() => setShowProfileDrawer(!showProfileDrawer)}
+                  className="flex items-center gap-3 cursor-pointer group min-w-0"
+                  title="Click to view full allotment details"
+                >
                 <div className="relative shrink-0">
                   {currentAllotment.partnerAvatar ? (
                     <img 
@@ -1399,6 +1429,7 @@ export default function BookedAllotmentSecureChat() {
                     </span>
                   </p>
                 </div>
+              </div>
               </div>
 
               {/* Action buttons + Paid Time Pill */}
