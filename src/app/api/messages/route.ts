@@ -6,6 +6,7 @@ import {
   getAppointmentSessionState,
   getUserFromRequest,
   persistToSupabase,
+  syncFromSupabase,
 } from "@/lib/dataStore";
 
 function resolveConversationAccess(
@@ -56,6 +57,7 @@ function resolveConversationAccess(
 }
 
 export async function GET(req: Request) {
+  await syncFromSupabase();
   const user = getUserFromRequest(req.headers.get("authorization"));
   if (!user) {
     return NextResponse.json([], { status: 401 });
@@ -83,6 +85,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    await syncFromSupabase();
     const user = getUserFromRequest(req.headers.get("authorization"));
     if (!user) {
       return NextResponse.json({ detail: "Authentication required" }, { status: 401 });
@@ -110,8 +113,26 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!text || !text.trim()) {
-      return NextResponse.json({ detail: "Message text is required" }, { status: 400 });
+    const hasAttachment = Boolean(attachment && typeof attachment.name === "string" && attachment.name.trim());
+    if ((!text || !String(text).trim()) && !hasAttachment) {
+      return NextResponse.json({ detail: "Message text or document attachment is required" }, { status: 400 });
+    }
+
+    let cleanAttachment: ChatMessage["attachment"] | undefined;
+    if (hasAttachment) {
+      const dataUrl = typeof attachment.data_url === "string" ? attachment.data_url : undefined;
+      if (dataUrl && dataUrl.length > 7_500_000) {
+        return NextResponse.json(
+          { detail: "Document exceeds 5MB limit. Please choose a smaller file." },
+          { status: 400 }
+        );
+      }
+      cleanAttachment = {
+        name: String(attachment.name).slice(0, 180),
+        size: String(attachment.size || "File"),
+        type: String(attachment.type || "application/octet-stream"),
+        data_url: dataUrl,
+      };
     }
 
     // Check paid scheduled consultation window for non-admin participants
@@ -166,11 +187,11 @@ export async function POST(req: Request) {
       sender_role: user.role === "lawyer" ? "lawyer" : sender_role === "lawyer" ? "lawyer" : "client",
       sender_id: user.id,
       sender_name: sender_name || user.full_name,
-      text: text.trim(),
+      text: (text && String(text).trim()) || `Shared document: ${cleanAttachment?.name || "File"}`,
       created_at: new Date().toISOString(),
       time: timeStr,
       status: "delivered",
-      attachment,
+      attachment: cleanAttachment,
     };
 
     db.messages.push(newMsg);

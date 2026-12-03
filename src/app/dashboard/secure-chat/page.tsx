@@ -8,7 +8,7 @@ import {
   Download, Search, Check, CheckCheck, User, Calendar, 
   Clock, Mail, MapPin, X, Scale, Briefcase, Award, ShieldCheck, 
   RefreshCw, Mic, MicOff, PhoneOff, PhoneIncoming, AlertCircle,
-  PanelLeftClose, PanelLeftOpen
+  PanelLeftClose, PanelLeftOpen, Eye
 } from "lucide-react";
 import { fetchAPI } from "@/lib/api";
 
@@ -108,7 +108,7 @@ interface MessageItem {
   time: string;
   status: "sent" | "delivered" | "read";
   created_at?: string;
-  attachment?: { name: string; size: string; type: string };
+  attachment?: { name: string; size: string; type: string; data_url?: string };
 }
 
 function getInitials(name: string): string {
@@ -135,6 +135,19 @@ export default function BookedAllotmentSecureChat() {
   const [sending, setSending] = useState(false);
   const [showProfileDrawer, setShowProfileDrawer] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [pendingAttachment, setPendingAttachment] = useState<{
+    name: string;
+    size: string;
+    type: string;
+    data_url: string;
+  } | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<{
+    name: string;
+    size: string;
+    type: string;
+    data_url: string;
+  } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Live paid timer & WebRTC active/incoming call state
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -1046,10 +1059,35 @@ export default function BookedAllotmentSecureChat() {
   };
 
   // 4. Send Message to the shared server store
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      alert("File exceeds 5MB limit. Please select a smaller document or image.");
+      return;
+    }
+    const sizeLabel =
+      file.size >= 1024 * 1024
+        ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
+        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setPendingAttachment({
+        name: file.name,
+        size: sizeLabel,
+        type: file.type || "application/octet-stream",
+        data_url: String(reader.result || ""),
+      });
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleSendMessage = async (e?: React.FormEvent, customText?: string) => {
     if (e) e.preventDefault();
-    const textToSend = customText || inputText;
-    if (!textToSend.trim() || sending || !selectedAllotmentId || !currentAllotment) return;
+    const textToSend = customText ?? inputText;
+    const attachmentToSend = customText ? undefined : pendingAttachment;
+    if ((!textToSend.trim() && !attachmentToSend) || sending || !selectedAllotmentId || !currentAllotment) return;
     if (currentBeforeStart) {
       setWarningModal({
         type: "not_started",
@@ -1072,6 +1110,7 @@ export default function BookedAllotmentSecureChat() {
 
     setSending(true);
     setInputText("");
+    if (attachmentToSend) setPendingAttachment(null);
 
     const senderName = currentUser?.full_name || "User";
     const appointmentId = currentAllotment.appointmentId;
@@ -1084,7 +1123,8 @@ export default function BookedAllotmentSecureChat() {
           appointment_id: appointmentId,
           sender_role: activePersona,
           sender_name: senderName,
-          text: textToSend.trim(),
+          text: textToSend.trim() || (attachmentToSend ? `Shared document: ${attachmentToSend.name}` : ""),
+          attachment: attachmentToSend || undefined,
         }),
       });
 
@@ -1820,13 +1860,35 @@ export default function BookedAllotmentSecureChat() {
                               <p className="text-[10px] text-gray-400">{msg.attachment.size} • Privileged File</p>
                             </div>
                           </div>
-                          <button 
-                            onClick={() => alert(`Downloading verified document: ${msg.attachment?.name}`)}
-                            className="p-1.5 hover:bg-white/10 rounded-lg text-emerald-400 transition shrink-0"
-                            title="Download Document"
-                          >
-                            <Download className="h-4 w-4" />
-                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {msg.attachment.data_url && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewDoc({
+                                      name: msg.attachment!.name,
+                                      size: msg.attachment!.size,
+                                      type: msg.attachment!.type,
+                                      data_url: msg.attachment!.data_url!,
+                                    })
+                                  }
+                                  className="p-1.5 hover:bg-white/10 rounded-lg text-sky-300 transition"
+                                  title="Preview Document"
+                                >
+                                  <Eye className="h-4 w-4" />
+                                </button>
+                                <a
+                                  href={msg.attachment.data_url}
+                                  download={msg.attachment.name}
+                                  className="p-1.5 hover:bg-white/10 rounded-lg text-emerald-400 transition"
+                                  title="Download Document"
+                                >
+                                  <Download className="h-4 w-4" />
+                                </a>
+                              </>
+                            )}
+                          </div>
                         </div>
                       )}
 
@@ -1901,19 +1963,45 @@ export default function BookedAllotmentSecureChat() {
             )}
 
             {/* WhatsApp Message Input Bar */}
-            <div className="bg-[#202c33] p-3 border-t border-[#2a3942] shrink-0">
+            <div className="bg-[#202c33] p-3 border-t border-[#2a3942] shrink-0 space-y-2">
+              {pendingAttachment && (
+                <div className="max-w-5xl mx-auto flex items-center justify-between gap-2 bg-[#182229] border border-emerald-700/50 rounded-xl px-3 py-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className="h-4 w-4 text-emerald-400 shrink-0" />
+                    <span className="font-semibold text-white truncate">{pendingAttachment.name}</span>
+                    <span className="text-gray-400 shrink-0">({pendingAttachment.size})</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPendingAttachment(null)}
+                    className="p-1 text-gray-400 hover:text-rose-400 rounded-md transition"
+                    title="Remove attachment"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.txt"
+                className="hidden"
+                onChange={handleFileSelect}
+              />
+
               <form onSubmit={handleSendMessage} className="flex items-center gap-2 max-w-5xl mx-auto">
                 <button 
                   type="button" 
                   disabled={currentLocked}
-                  onClick={() => alert("Attach case document, contract redline, or evidence file (PDF, DOCX).")}
+                  onClick={() => fileInputRef.current?.click()}
                   className="p-2.5 text-gray-400 hover:text-emerald-400 hover:bg-[#2a3942] rounded-full transition disabled:opacity-40 disabled:cursor-not-allowed"
                   title={
                     currentBeforeStart
                       ? `Opens at ${currentAllotment.date} ${currentAllotment.timeSlot}`
                       : currentExpired
                       ? "Chat disabled — paid time expired"
-                      : "Attach File"
+                      : "Share Case Document (PDF, Image, DOCX)"
                   }
                 >
                   <Paperclip className="h-5 w-5" />
@@ -1929,6 +2017,8 @@ export default function BookedAllotmentSecureChat() {
                       ? `Consultation opens on ${currentAllotment.date} at ${currentAllotment.timeSlot}`
                       : currentExpired
                       ? "Chat disabled — paid consultation time is over"
+                      : pendingAttachment
+                      ? `Add a note about ${pendingAttachment.name} (optional)...`
                       : `Message ${currentAllotment.partnerName}...`
                   }
                   className="flex-1 bg-[#2a3942] text-[#e9edef] placeholder-gray-400 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -1936,7 +2026,7 @@ export default function BookedAllotmentSecureChat() {
 
                 <button 
                   type="submit" 
-                  disabled={currentLocked || !inputText.trim() || sending}
+                  disabled={currentLocked || (!inputText.trim() && !pendingAttachment) || sending}
                   className="p-2.5 bg-emerald-600 text-slate-950 font-bold rounded-full hover:bg-emerald-500 transition-colors disabled:opacity-40 disabled:hover:bg-emerald-600 disabled:cursor-not-allowed shadow-sm"
                   title={
                     currentBeforeStart
@@ -2116,6 +2206,66 @@ export default function BookedAllotmentSecureChat() {
               >
                 OK, Understood
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= DOCUMENT PREVIEW MODAL ================= */}
+      {previewDoc && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPreviewDoc(null)}
+        >
+          <div
+            className="bg-[#182229] border border-[#2a3942] rounded-2xl shadow-2xl max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 bg-[#202c33] border-b border-[#2a3942] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FileText className="h-5 w-5 text-emerald-400 shrink-0" />
+                <div className="min-w-0">
+                  <h4 className="text-sm font-bold text-white truncate">{previewDoc.name}</h4>
+                  <p className="text-[11px] text-gray-400">{previewDoc.size} • Shared in Consultation</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={previewDoc.data_url}
+                  download={previewDoc.name}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 transition"
+                >
+                  <Download className="h-3.5 w-3.5" /> Download
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(null)}
+                  className="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-[#2a3942]"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto p-4 bg-[#0b141a] flex items-center justify-center min-h-[360px]">
+              {previewDoc.type.startsWith("image/") ? (
+                <img
+                  src={previewDoc.data_url}
+                  alt={previewDoc.name}
+                  className="max-h-[68vh] object-contain rounded-lg"
+                />
+              ) : previewDoc.type === "application/pdf" || previewDoc.name.toLowerCase().endsWith(".pdf") ? (
+                <iframe
+                  src={previewDoc.data_url}
+                  title={previewDoc.name}
+                  className="w-full h-[68vh] rounded-lg bg-white border-0"
+                />
+              ) : (
+                <div className="text-center space-y-3 py-8">
+                  <FileText className="h-12 w-12 text-emerald-400 mx-auto" />
+                  <p className="text-sm font-semibold text-white">{previewDoc.name}</p>
+                  <p className="text-xs text-gray-400">Preview is available for PDF &amp; images. Click Download to open this file.</p>
+                </div>
+              )}
             </div>
           </div>
         </div>

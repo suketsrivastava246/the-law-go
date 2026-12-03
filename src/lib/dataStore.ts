@@ -130,7 +130,7 @@ export type ChatMessage = {
   created_at: string;
   time: string;
   status: "sent" | "delivered" | "read";
-  attachment?: { name: string; size: string; type: string };
+  attachment?: { name: string; size: string; type: string; data_url?: string };
 };
 
 export type CallSdpPayload = {
