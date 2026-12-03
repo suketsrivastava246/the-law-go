@@ -166,7 +166,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           children
         )}
       </main>
-      {authStatus !== "authenticated" && <Footer />}
+      {authStatus === "unauthenticated" && <Footer />}
       <FloatingAI />
     </UILanguageProvider>
   );

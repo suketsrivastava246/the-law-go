@@ -2,11 +2,14 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Scale, Mail, Phone, ExternalLink } from "lucide-react";
-import API_BASE from "@/lib/api";
+import API_BASE, { getCachedAuthMe } from "@/lib/api";
 
 export default function Footer() {
+  const pathname = usePathname();
   const [userRole, setUserRole] = useState<string | null>(null);
+  const [hasToken, setHasToken] = useState<boolean>(true);
   const [settings, setSettings] = useState({
     support_email: "support@thelawgo.com",
     contact_email: "contact@thelawgo.com",
@@ -25,14 +28,12 @@ export default function Footer() {
 
     const checkRole = () => {
       const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+      setHasToken(Boolean(token));
       if (!token) {
         setUserRole(null);
         return;
       }
-      fetch(`${API_BASE}/api/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-        .then((r) => (r.ok ? r.json() : null))
+      getCachedAuthMe(token)
         .then((u) => setUserRole(u?.role || null))
         .catch(() => setUserRole(null));
     };
@@ -40,9 +41,9 @@ export default function Footer() {
     checkRole();
     window.addEventListener("storage", checkRole);
     return () => window.removeEventListener("storage", checkRole);
-  }, []);
+  }, [pathname]);
 
-  if (userRole === "client" || userRole === "lawyer" || userRole === "admin") {
+  if (hasToken || userRole === "client" || userRole === "lawyer" || userRole === "admin") {
     return null;
   }
 
