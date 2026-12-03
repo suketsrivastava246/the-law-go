@@ -9,7 +9,7 @@ import {
   Download, Search, Check, CheckCheck, User, Calendar, 
   Clock, Mail, MapPin, X, Scale, Briefcase, Award, ShieldCheck, 
   RefreshCw, Mic, MicOff, PhoneOff, PhoneIncoming, AlertCircle,
-  PanelLeftClose, PanelLeftOpen, Eye, Maximize2, Minimize2
+  PanelLeftClose, PanelLeftOpen, Eye, Maximize2, Minimize2, Disc, Square
 } from "lucide-react";
 import { fetchAPI } from "@/lib/api";
 
@@ -205,6 +205,22 @@ export default function BookedAllotmentSecureChat() {
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
   const [callMinimized, setCallMinimized] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [recordingSaving, setRecordingSaving] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordingChunksRef = useRef<Blob[]>([]);
+  const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const recordingCanvasTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const recordingAudioCtxRef = useRef<AudioContext | null>(null);
+  const recordingStartedAtRef = useRef<number>(0);
+  const autoStartedRecCallIdRef = useRef<string | null>(null);
+  const recordingContextRef = useRef<{
+    callId: string;
+    key: string;
+    appointmentId: number;
+    mode: "voice" | "video";
+  } | null>(null);
   const messageInputRef = useRef<HTMLInputElement | null>(null);
   const activeCallRef = useRef(activeCall);
   activeCallRef.current = activeCall;
@@ -505,7 +521,229 @@ export default function BookedAllotmentSecureChat() {
     }
   };
 
+  const cleanupRecordingResources = () => {
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (recordingCanvasTimerRef.current) {
+      clearInterval(recordingCanvasTimerRef.current);
+      recordingCanvasTimerRef.current = null;
+    }
+    if (recordingAudioCtxRef.current) {
+      recordingAudioCtxRef.current.close().catch(() => {});
+      recordingAudioCtxRef.current = null;
+    }
+  };
+
+  const stopCallRecordingAndSave = async () => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state === "inactive") {
+      cleanupRecordingResources();
+      setIsRecording(false);
+      return;
+    }
+
+    const ctx = recordingContextRef.current;
+    const durationSec = Math.max(
+      1,
+      Math.round((Date.now() - recordingStartedAtRef.current) / 1000)
+    );
+
+    await new Promise<void>((resolve) => {
+      recorder.onstop = async () => {
+        cleanupRecordingResources();
+        setIsRecording(false);
+        mediaRecorderRef.current = null;
+
+        const chunks = recordingChunksRef.current.splice(0, recordingChunksRef.current.length);
+        if (chunks.length === 0 || !ctx) {
+          resolve();
+          return;
+        }
+
+        const mimeType = recorder.mimeType || (ctx.mode === "video" ? "video/webm" : "audio/webm");
+        const blob = new Blob(chunks, { type: mimeType });
+        if (blob.size < 1000) {
+          resolve();
+          return;
+        }
+
+        const sizeLabel =
+          blob.size >= 1024 * 1024
+            ? `${(blob.size / (1024 * 1024)).toFixed(2)} MB`
+            : `${Math.max(1, Math.round(blob.size / 1024))} KB`;
+
+        setRecordingSaving(true);
+        try {
+          const dataUrl = await new Promise<string>((resReader) => {
+            const reader = new FileReader();
+            reader.onload = () => resReader(String(reader.result || ""));
+            reader.onerror = () => resReader("");
+            reader.readAsDataURL(blob);
+          });
+
+          if (dataUrl && dataUrl.length <= 14_000_000) {
+            await fetchAPI("/recordings", {
+              method: "POST",
+              body: JSON.stringify({
+                call_id: ctx.callId,
+                conversation_key: ctx.key,
+                appointment_id: ctx.appointmentId,
+                mode: ctx.mode,
+                duration_seconds: durationSec,
+                mime_type: mimeType,
+                size_label: sizeLabel,
+                data_url: dataUrl,
+              }),
+            });
+            setDisconnectNotice("Call recording saved to your Recordings library.");
+          }
+        } catch {
+          // ignore save error during call close
+        } finally {
+          setRecordingSaving(false);
+          resolve();
+        }
+      };
+
+      try {
+        recorder.stop();
+      } catch {
+        cleanupRecordingResources();
+        setIsRecording(false);
+        mediaRecorderRef.current = null;
+        resolve();
+      }
+    });
+  };
+
+  const startCallRecording = () => {
+    const current = activeCallRef.current;
+    if (!current || mediaRecorderRef.current || typeof MediaRecorder === "undefined") return;
+
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const audioCtx = new AudioCtx();
+      recordingAudioCtxRef.current = audioCtx;
+      const dest = audioCtx.createMediaStreamDestination();
+
+      let hasAnyAudio = false;
+      if (localStreamRef.current && localStreamRef.current.getAudioTracks().length > 0) {
+        const localAudio = new MediaStream(localStreamRef.current.getAudioTracks());
+        audioCtx.createMediaStreamSource(localAudio).connect(dest);
+        hasAnyAudio = true;
+      }
+      if (remoteStreamRef.current && remoteStreamRef.current.getAudioTracks().length > 0) {
+        const remoteAudio = new MediaStream(remoteStreamRef.current.getAudioTracks());
+        audioCtx.createMediaStreamSource(remoteAudio).connect(dest);
+        hasAnyAudio = true;
+      }
+
+      const mixedTracks: MediaStreamTrack[] = [];
+      if (hasAnyAudio) {
+        mixedTracks.push(...dest.stream.getAudioTracks());
+      }
+
+      if (current.mode === "video") {
+        const canvas = document.createElement("canvas");
+        canvas.width = 854;
+        canvas.height = 480;
+        const ctx2d = canvas.getContext("2d");
+
+        recordingCanvasTimerRef.current = setInterval(() => {
+          if (!ctx2d) return;
+          ctx2d.fillStyle = "#07110e";
+          ctx2d.fillRect(0, 0, canvas.width, canvas.height);
+
+          const rv = remoteVideoRef.current;
+          if (rv && rv.readyState >= 2 && rv.videoWidth > 0) {
+            const scale = Math.min(canvas.width / rv.videoWidth, canvas.height / rv.videoHeight);
+            const dw = rv.videoWidth * scale;
+            const dh = rv.videoHeight * scale;
+            ctx2d.drawImage(rv, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
+          }
+
+          const lv = localVideoRef.current;
+          if (lv && lv.readyState >= 2 && lv.videoWidth > 0 && !activeCallRef.current?.cameraOff) {
+            const pipW = 192;
+            const pipH = 108;
+            const px = canvas.width - pipW - 16;
+            const py = canvas.height - pipH - 16;
+            ctx2d.save();
+            ctx2d.strokeStyle = "#10b981";
+            ctx2d.lineWidth = 2;
+            ctx2d.strokeRect(px - 1, py - 1, pipW + 2, pipH + 2);
+            ctx2d.drawImage(lv, px, py, pipW, pipH);
+            ctx2d.restore();
+          }
+        }, 1000 / 15);
+
+        const canvasStream = canvas.captureStream(15);
+        mixedTracks.push(...canvasStream.getVideoTracks());
+      }
+
+      if (mixedTracks.length === 0) {
+        cleanupRecordingResources();
+        return;
+      }
+
+      const combinedStream = new MediaStream(mixedTracks);
+      const preferredTypes =
+        current.mode === "video"
+          ? ["video/webm;codecs=vp8,opus", "video/webm"]
+          : ["audio/webm;codecs=opus", "audio/webm"];
+      const mimeType = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || "";
+
+      const recorder = new MediaRecorder(combinedStream, {
+        ...(mimeType ? { mimeType } : {}),
+        ...(current.mode === "video" ? { videoBitsPerSecond: 350_000 } : {}),
+        audioBitsPerSecond: 48_000,
+      });
+
+      recordingChunksRef.current = [];
+      recordingContextRef.current = {
+        callId: current.callId,
+        key: current.key,
+        appointmentId: current.appointmentId,
+        mode: current.mode,
+      };
+      recordingStartedAtRef.current = Date.now();
+      setRecordingSeconds(0);
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          recordingChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.start(1000);
+      mediaRecorderRef.current = recorder;
+      setIsRecording(true);
+
+      recordingTimerRef.current = setInterval(() => {
+        setRecordingSeconds(Math.floor((Date.now() - recordingStartedAtRef.current) / 1000));
+      }, 1000);
+    } catch {
+      cleanupRecordingResources();
+      setIsRecording(false);
+    }
+  };
+
+  useEffect(() => {
+    if (
+      activeCall?.status === "connected" &&
+      activeCall.role === "caller" &&
+      autoStartedRecCallIdRef.current !== activeCall.callId &&
+      !isRecording
+    ) {
+      autoStartedRecCallIdRef.current = activeCall.callId;
+      startCallRecording();
+    }
+  }, [activeCall?.callId, activeCall?.status, activeCall?.role]);
+
   const teardownCall = async (notifyServer = true, expired = false) => {
+    await stopCallRecordingAndSave();
     const closingCall = activeCallRef.current;
     if (pcRef.current) {
       try {
@@ -1894,6 +2132,19 @@ export default function BookedAllotmentSecureChat() {
                       </button>
                       <button
                         type="button"
+                        onClick={isRecording ? stopCallRecordingAndSave : startCallRecording}
+                        disabled={recordingSaving}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition ${
+                          isRecording
+                            ? "bg-rose-950 text-rose-300 border-rose-600 animate-pulse"
+                            : "bg-[#202c33] text-gray-200 border-[#2a3942]"
+                        }`}
+                      >
+                        {isRecording ? <Square className="h-3 w-3 fill-current" /> : <Disc className="h-3.5 w-3.5 text-rose-400" />}
+                        {isRecording ? `REC ${formatCountdown(recordingSeconds)}` : "Record"}
+                      </button>
+                      <button
+                        type="button"
                         onClick={handleToggleMute}
                         className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#202c33] text-gray-200 border border-[#2a3942]"
                       >
@@ -1940,6 +2191,15 @@ export default function BookedAllotmentSecureChat() {
                             <span className="font-mono font-bold">
                               {formatCountdown(currentRemainingSeconds)} left
                             </span>
+                            {isRecording && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600/20 text-rose-300 border border-rose-500/40 font-mono font-bold animate-pulse">
+                                <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                                REC {formatCountdown(recordingSeconds)}
+                              </span>
+                            )}
+                            {recordingSaving && (
+                              <span className="text-amber-300 font-semibold">Saving recording...</span>
+                            )}
                           </p>
                         </div>
                       </div>
@@ -2064,6 +2324,20 @@ export default function BookedAllotmentSecureChat() {
                             {activeCall.cameraOff ? <VideoOff className="h-5 w-5" /> : <Video className="h-5 w-5" />}
                           </button>
                         )}
+
+                        <button
+                          type="button"
+                          onClick={isRecording ? stopCallRecordingAndSave : startCallRecording}
+                          disabled={recordingSaving}
+                          className={`p-3.5 rounded-full transition border ${
+                            isRecording
+                              ? "bg-rose-600 text-white border-rose-400 animate-pulse"
+                              : "bg-[#202c33] hover:bg-[#2a3942] text-white border-white/10"
+                          }`}
+                          title={isRecording ? "Stop & Save Recording" : "Record Video & Audio"}
+                        >
+                          {isRecording ? <Square className="h-5 w-5 fill-current" /> : <Disc className="h-5 w-5 text-rose-400" />}
+                        </button>
 
                         <button
                           type="button"

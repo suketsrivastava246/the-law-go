@@ -8,7 +8,7 @@ import {
   CheckCircle2, AlertCircle, Search, RefreshCw, X, ArrowLeft,
   Check, Lock, ExternalLink, Image as ImageIcon, EyeOff, Eye, User, Phone, Mail, Globe, Share2, FileText, ShieldCheck, Download, LogOut, KeyRound, Key,
   ChevronDown, ChevronUp, UserPlus, Users, ShieldAlert, Sparkles,
-  QrCode, MessageCircle, Wifi, WifiOff, Send, Calendar, Clock
+  QrCode, MessageCircle, Wifi, WifiOff, Send, Calendar, Clock, Disc, Video
 } from "lucide-react";
 import { fetchAPI } from "@/lib/api";
 import { BAR_ENROLLMENT_HTML_PATTERN, validateEnrollmentNumber } from "@/lib/barValidation";
@@ -109,7 +109,11 @@ const BLANK_SLIDE: Omit<HeroSlide, "id" | "created_at"> = {
 export default function AdminPortal() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"lawyers" | "verification" | "clients" | "documents" | "slides" | "profiles" | "admins">("lawyers");
+  const [activeTab, setActiveTab] = useState<"lawyers" | "verification" | "clients" | "documents" | "slides" | "profiles" | "admins" | "recordings">("lawyers");
+  const [recordings, setRecordings] = useState<any[]>([]);
+  const [recordingsLoading, setRecordingsLoading] = useState(false);
+  const [recordingSearch, setRecordingSearch] = useState("");
+  const [selectedRecording, setSelectedRecording] = useState<any | null>(null);
   const [selectedVerificationLawyer, setSelectedVerificationLawyer] = useState<Lawyer | null>(null);
   const [verificationFilter, setVerificationFilter] = useState<"all" | "pending" | "verified">("pending");
   const [selectedDocPreview, setSelectedDocPreview] = useState<{
@@ -529,6 +533,33 @@ export default function AdminPortal() {
     }
   };
 
+  const loadRecordings = async () => {
+    setRecordingsLoading(true);
+    try {
+      const res = await fetchAPI("/recordings");
+      if (res?.recordings) {
+        setRecordings(res.recordings);
+        if (!selectedRecording && res.recordings.length > 0) {
+          setSelectedRecording(res.recordings[0]);
+        }
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setRecordingsLoading(false);
+    }
+  };
+
+  const handleDeleteRecording = async (id: string) => {
+    try {
+      await fetchAPI(`/recordings?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      setRecordings((prev) => prev.filter((r) => r.id !== id));
+      if (selectedRecording?.id === id) setSelectedRecording(null);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   useEffect(() => {
     if (currentUser?.role === "admin") {
       loadLawyers();
@@ -538,6 +569,7 @@ export default function AdminPortal() {
       loadSiteSettings();
       loadAdmins();
       loadWhatsAppStatus();
+      loadRecordings();
     }
   }, [currentUser]);
 
@@ -1062,6 +1094,12 @@ export default function AdminPortal() {
                 label: "Admin Accounts",
                 count: admins.length,
                 icon: <ShieldAlert className="h-4 w-4" />
+              },
+              {
+                key: "recordings",
+                label: "Call Recordings",
+                count: recordings.length,
+                icon: <Disc className="h-4 w-4" />
               },
             ].map((tab) => {
               const isActive = activeTab === tab.key;
@@ -2317,6 +2355,147 @@ export default function AdminPortal() {
             </div>
 
 
+          </div>
+        )}
+
+        {/* ══ TAB 8: CONSULTATION CALL RECORDINGS ════════════════════════════ */}
+        {activeTab === "recordings" && (
+          <div className="space-y-6">
+            <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <h2 className="font-bold text-slate-900 text-base flex items-center gap-2">
+                  <Disc className="h-5 w-5 text-rose-500" /> Client &amp; Advocate Call Recordings
+                </h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Admin access to all recorded client–lawyer video and audio consultation sessions.
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="relative">
+                  <Search className="h-3.5 w-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={recordingSearch}
+                    onChange={(e) => setRecordingSearch(e.target.value)}
+                    placeholder="Search client or lawyer..."
+                    className="pl-8 pr-3 py-2 border border-gray-300 rounded-lg text-xs"
+                  />
+                </div>
+                <button
+                  onClick={loadRecordings}
+                  className="btn-outline text-xs py-2 px-3 flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${recordingsLoading ? "animate-spin" : ""}`} /> Refresh
+                </button>
+              </div>
+            </div>
+
+            {selectedRecording && (
+              <div className="bg-slate-950 rounded-xl border border-slate-800 overflow-hidden shadow-md">
+                <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 text-white">
+                  <div>
+                    <p className="text-sm font-bold">
+                      {selectedRecording.client_name} &amp; {selectedRecording.lawyer_name}
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      {new Date(selectedRecording.created_at).toLocaleString()} • {selectedRecording.duration_seconds}s • {selectedRecording.size_label}
+                    </p>
+                  </div>
+                  <a
+                    href={selectedRecording.data_url}
+                    download={`recording-${selectedRecording.id}.webm`}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Download
+                  </a>
+                </div>
+                <div className="p-4 flex justify-center bg-black">
+                  {selectedRecording.mode === "video" ? (
+                    <video
+                      key={selectedRecording.id}
+                      src={selectedRecording.data_url}
+                      controls
+                      className="w-full max-h-[380px] rounded-lg"
+                    />
+                  ) : (
+                    <audio
+                      key={selectedRecording.id}
+                      src={selectedRecording.data_url}
+                      controls
+                      className="w-full max-w-xl my-4"
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+              {recordings.filter((r) => {
+                const q = recordingSearch.trim().toLowerCase();
+                if (!q) return true;
+                return (
+                  String(r.client_name || "").toLowerCase().includes(q) ||
+                  String(r.lawyer_name || "").toLowerCase().includes(q)
+                );
+              }).length === 0 ? (
+                <div className="p-10 text-center text-gray-500 text-sm">
+                  No call recordings found yet.
+                </div>
+              ) : (
+                <div className="divide-y divide-gray-100">
+                  {recordings
+                    .filter((r) => {
+                      const q = recordingSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        String(r.client_name || "").toLowerCase().includes(q) ||
+                        String(r.lawyer_name || "").toLowerCase().includes(q)
+                      );
+                    })
+                    .map((rec) => (
+                      <div key={rec.id} className="p-4 flex flex-wrap items-center justify-between gap-4 hover:bg-gray-50">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
+                            {rec.mode === "video" ? <Video className="h-4 w-4" /> : <Phone className="h-4 w-4" />}
+                          </div>
+                          <div>
+                            <p className="text-sm font-bold text-slate-900">
+                              {rec.client_name} <span className="text-gray-400 font-normal">with</span> {rec.lawyer_name}
+                            </p>
+                            <p className="text-[11px] text-gray-500">
+                              {new Date(rec.created_at).toLocaleString()} • {rec.duration_seconds}s • {rec.size_label}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedRecording(rec)}
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-primary text-white hover:bg-primary/90"
+                          >
+                            {selectedRecording?.id === rec.id ? "Playing" : "Play"}
+                          </button>
+                          <a
+                            href={rec.data_url}
+                            download={`recording-${rec.id}.webm`}
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-gray-300 bg-white hover:bg-gray-100 text-slate-700 inline-flex items-center gap-1"
+                          >
+                            <Download className="h-3.5 w-3.5" /> Save
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRecording(rec.id)}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50"
+                            title="Delete recording"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 

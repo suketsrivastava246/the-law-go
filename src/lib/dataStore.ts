@@ -164,6 +164,26 @@ export type CallSignalSession = {
   updated_at: string;
 };
 
+export type CallRecording = {
+  id: string;
+  call_id: string;
+  conversation_key: string;
+  appointment_id: number;
+  mode: "video" | "voice";
+  client_user_id: number;
+  client_name: string;
+  lawyer_id: number;
+  lawyer_user_id: number;
+  lawyer_name: string;
+  recorded_by_user_id: number;
+  recorded_by_role: "client" | "lawyer" | "admin";
+  duration_seconds: number;
+  mime_type: string;
+  size_label: string;
+  data_url: string;
+  created_at: string;
+};
+
 export type NotificationRecord = {
   id: string;
   recipient_user_id: number;
@@ -441,6 +461,7 @@ const g = globalThis as unknown as {
   __thelawgo_messages?: ChatMessage[];
   __thelawgo_notifications?: NotificationRecord[];
   __thelawgo_calls?: CallSignalSession[];
+  __thelawgo_recordings?: CallRecording[];
   __thelawgo_synced?: boolean;
   __thelawgo_lastSyncAt?: number;
   __thelawgo_syncPromise?: Promise<void> | null;
@@ -455,6 +476,7 @@ if (!g.__thelawgo_settings) g.__thelawgo_settings = { ...initialSiteSettings };
 if (!g.__thelawgo_messages) g.__thelawgo_messages = [];
 if (!g.__thelawgo_notifications) g.__thelawgo_notifications = [];
 if (!g.__thelawgo_calls) g.__thelawgo_calls = [];
+if (!g.__thelawgo_recordings) g.__thelawgo_recordings = [];
 
 export const db = {
   users: g.__thelawgo_users,
@@ -466,6 +488,7 @@ export const db = {
   messages: g.__thelawgo_messages,
   notifications: g.__thelawgo_notifications,
   calls: g.__thelawgo_calls,
+  recordings: g.__thelawgo_recordings,
 };
 
 function mergeArrayInPlace<T>(target: T[], items: T[]) {
@@ -519,7 +542,10 @@ export async function syncFromSupabase(force = false): Promise<void> {
       }
       if (mRes.data && mRes.data.length > 0) {
         const chatMsgs = mRes.data.filter(
-          (m: any) => m.conversation_key !== "__call_signal__" && m.conversation_key !== "__call_ice__"
+          (m: any) =>
+            m.conversation_key !== "__call_signal__" &&
+            m.conversation_key !== "__call_ice__" &&
+            m.conversation_key !== "__call_recording__"
         );
         const callSignals = mRes.data
           .filter(
@@ -529,9 +555,20 @@ export async function syncFromSupabase(force = false): Promise<void> {
               typeof m.attachment === "object"
           )
           .map((m: any) => m.attachment as CallSignalSession);
+        const callRecordings = mRes.data
+          .filter(
+            (m: any) =>
+              m.conversation_key === "__call_recording__" &&
+              m.attachment &&
+              typeof m.attachment === "object"
+          )
+          .map((m: any) => m.attachment as CallRecording);
         mergeArrayInPlace(db.messages, chatMsgs);
         if (callSignals.length > 0) {
           mergeArrayInPlace(db.calls, callSignals);
+        }
+        if (callRecordings.length > 0) {
+          mergeArrayInPlace(db.recordings, callRecordings);
         }
       }
       if (rRes.data && rRes.data.length > 0) mergeArrayInPlace(db.resources, rRes.data);
@@ -681,6 +718,57 @@ export async function deleteCallFromSupabase(callId: string): Promise<void> {
   try {
     await supabase.from("messages").delete().eq("id", callId);
     await supabase.from("messages").delete().eq("conversation_key", "__call_ice__").eq("text", callId);
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+export async function syncRecordingsFromSupabase(): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  try {
+    const { data, error } = await supabase
+      .from("messages")
+      .select("id, attachment")
+      .eq("conversation_key", "__call_recording__");
+    if (error || !data) return;
+
+    const remoteRecs = data
+      .map((row: any) => row.attachment as CallRecording | null)
+      .filter((r): r is CallRecording => Boolean(r && r.id));
+
+    mergeArrayInPlace(db.recordings, remoteRecs);
+  } catch (err) {
+    console.error("Recordings sync warning:", err);
+  }
+}
+
+export async function persistRecordingToSupabase(rec: CallRecording): Promise<void> {
+  if (!isSupabaseConfigured || !supabase || !rec?.id) return;
+  try {
+    const { error } = await supabase.from("messages").upsert({
+      id: rec.id,
+      conversation_key: "__call_recording__",
+      appointment_id: null,
+      sender_role: rec.recorded_by_role === "lawyer" ? "lawyer" : "client",
+      sender_name: rec.recorded_by_role === "lawyer" ? rec.lawyer_name : rec.client_name,
+      text: rec.conversation_key,
+      time: rec.created_at,
+      status: "sent",
+      attachment: rec,
+      created_at: rec.created_at,
+    });
+    if (error) {
+      console.error("Supabase recording upsert warning:", error.message);
+    }
+  } catch (err) {
+    console.error("Failed to persist recording to Supabase:", err);
+  }
+}
+
+export async function deleteRecordingFromSupabase(recId: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase || !recId) return;
+  try {
+    await supabase.from("messages").delete().eq("id", recId);
   } catch {
     // ignore cleanup errors
   }

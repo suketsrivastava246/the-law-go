@@ -659,6 +659,15 @@ export default function UserDashboard() {
               Live
             </span>
           </Link>
+          <Link href="/dashboard/recordings" className="flex items-center justify-between px-3 py-2.5 text-gray-700 hover:bg-gray-50 hover:text-slate-900 rounded-lg font-medium text-sm transition-colors">
+            <div className="flex items-center gap-3">
+              <Video className="h-4 w-4 text-rose-500" />
+              <span>Recordings</span>
+            </div>
+            <span className="bg-rose-100 text-rose-700 text-[10px] font-bold px-1.5 py-0.5 rounded-full">
+              Call
+            </span>
+          </Link>
           {user.role === "admin" && (
             <Link href="/admin" className="flex items-center gap-3 px-3 py-2.5 bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100 rounded-lg font-bold text-sm transition-colors mt-2">
               <ShieldCheck className="h-4 w-4 text-amber-600" /> Admin Control Portal
