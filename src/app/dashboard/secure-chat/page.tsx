@@ -2364,29 +2364,11 @@ export default function BookedAllotmentSecureChat() {
               </>
             )}
 
-            {/* Contact Info & Schedule Bar */}
+            {/* Schedule Bar (Partner contact info hidden for privacy) */}
             <div className="bg-[#182229] px-4 py-2 border-b border-[#222e35] flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-300 shrink-0">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                {currentAllotment.partnerPhone && (
-                  <span className="inline-flex items-center gap-1 text-emerald-300 font-medium">
-                    <Phone className="h-3 w-3" /> {currentAllotment.partnerPhone}
-                  </span>
-                )}
-                {currentAllotment.partnerEmail && (
-                  <span className="inline-flex items-center gap-1 text-gray-300">
-                    <Mail className="h-3 w-3 text-gold" /> {currentAllotment.partnerEmail}
-                  </span>
-                )}
-                {currentAllotment.barNumber && (
-                  <span className="inline-flex items-center gap-1 text-amber-200 font-mono">
-                    <ShieldCheck className="h-3 w-3 text-gold" /> Bar #{currentAllotment.barNumber}
-                  </span>
-                )}
-                {currentAllotment.partnerLocation && (
-                  <span className="inline-flex items-center gap-1 text-gray-400">
-                    <MapPin className="h-3 w-3" /> {currentAllotment.partnerLocation}
-                  </span>
-                )}
+              <div className="inline-flex items-center gap-1.5 text-emerald-300/90 font-medium">
+                <Lock className="h-3 w-3" />
+                <span>Private In-App Consultation Channel</span>
               </div>
               <div className="inline-flex items-center gap-2 text-gray-300 font-medium">
                 <span className="inline-flex items-center gap-1">
@@ -2727,29 +2709,6 @@ export default function BookedAllotmentSecureChat() {
                 <span className="flex items-center gap-1"><Calendar className="h-3 w-3 text-gold" /> {currentAllotment.date}</span>
                 <span className="flex items-center gap-1"><Clock className="h-3 w-3 text-gold" /> {currentAllotment.timeSlot}</span>
               </div>
-            </div>
-
-            {/* Contact Details */}
-            <div className="bg-[#202c33] rounded-xl p-4 space-y-3 border border-[#2a3942]">
-              <h4 className="text-xs font-bold text-gray-300 uppercase tracking-wider">Contact Information</h4>
-              {currentAllotment.partnerEmail && (
-                <div className="flex items-center gap-2.5 text-xs text-gray-300">
-                  <Mail className="h-4 w-4 text-emerald-400 shrink-0" />
-                  <span className="truncate">{currentAllotment.partnerEmail}</span>
-                </div>
-              )}
-              {currentAllotment.partnerPhone && (
-                <div className="flex items-center gap-2.5 text-xs text-gray-300">
-                  <Phone className="h-4 w-4 text-emerald-400 shrink-0" />
-                  <span>{currentAllotment.partnerPhone}</span>
-                </div>
-              )}
-              {currentAllotment.partnerLocation && (
-                <div className="flex items-center gap-2.5 text-xs text-gray-300">
-                  <MapPin className="h-4 w-4 text-emerald-400 shrink-0" />
-                  <span>{currentAllotment.partnerLocation}</span>
-                </div>
-              )}
             </div>
 
             {/* Quick Actions */}
