@@ -472,34 +472,20 @@ export default function BookedAllotmentSecureChat() {
       if (forceRemoteRebind || remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
         remoteVideoRef.current.srcObject = remoteStreamRef.current;
       }
-      remoteVideoRef.current.muted = false;
-      remoteVideoRef.current.volume = 1;
-      remoteVideoRef.current
-        .play()
-        .then(() => setAudioBlocked(false))
-        .catch(() => {
-          if (remoteVideoRef.current) {
-            remoteVideoRef.current.muted = true;
-            remoteVideoRef.current.play().catch(() => {});
-          }
-          setAudioBlocked(true);
-        });
+      // Keep video element muted so browser autoplay never blocks video; audio plays via remoteAudioRef
+      remoteVideoRef.current.muted = true;
+      remoteVideoRef.current.play().catch(() => {});
     }
     if (remoteAudioRef.current && remoteStreamRef.current) {
-      if (isVideoMode) {
-        remoteAudioRef.current.pause();
-        remoteAudioRef.current.srcObject = null;
-      } else {
-        if (forceRemoteRebind || remoteAudioRef.current.srcObject !== remoteStreamRef.current) {
-          remoteAudioRef.current.srcObject = remoteStreamRef.current;
-        }
-        remoteAudioRef.current.muted = false;
-        remoteAudioRef.current.volume = 1;
-        remoteAudioRef.current
-          .play()
-          .then(() => setAudioBlocked(false))
-          .catch(() => setAudioBlocked(true));
+      if (forceRemoteRebind || remoteAudioRef.current.srcObject !== remoteStreamRef.current) {
+        remoteAudioRef.current.srcObject = remoteStreamRef.current;
       }
+      remoteAudioRef.current.muted = false;
+      remoteAudioRef.current.volume = 1;
+      remoteAudioRef.current
+        .play()
+        .then(() => setAudioBlocked(false))
+        .catch(() => setAudioBlocked(true));
     }
   };
 
@@ -2240,10 +2226,20 @@ export default function BookedAllotmentSecureChat() {
                             ref={remoteVideoRef}
                             autoPlay
                             playsInline
+                            muted
                             onPlaying={() => setHasRemoteVideo(true)}
                             onLoadedData={() => setHasRemoteVideo(true)}
                             className="w-full h-full object-contain bg-black"
                           />
+                          {audioBlocked && (
+                            <button
+                              type="button"
+                              onClick={() => attachStreamsToElements(true)}
+                              className="absolute top-4 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold shadow-xl animate-bounce"
+                            >
+                              🔊 Tap Here to Enable Call Audio
+                            </button>
+                          )}
                           {activeCall.status !== "connected" && !hasRemoteVideo && (
                             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-6 bg-[#07110e]/75">
                               <div className="w-24 h-24 rounded-full bg-emerald-600/20 border-2 border-emerald-500/50 text-emerald-300 text-3xl font-bold flex items-center justify-center mb-4 animate-pulse">
