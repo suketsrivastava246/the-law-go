@@ -16,7 +16,25 @@ const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
     { urls: "stun:stun.l.google.com:19302" },
     { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun2.l.google.com:19302" },
+    { urls: "stun:openrelay.metered.ca:80" },
+    {
+      urls: "turn:openrelay.metered.ca:80",
+      username: "openrelayproject",
+      credential: "openrelayproject",
+    },
+    {
+      urls: "turn:openrelay.metered.ca:443",
+      username: "openrelayproject",
+      credential: "openrelayproject",
+    },
+    {
+      urls: "turns:openrelay.metered.ca:443",
+      username: "openrelayproject",
+      credential: "openrelayproject",
+    },
   ],
+  iceCandidatePoolSize: 10,
 };
 
 interface ChatAllotment {
@@ -190,6 +208,8 @@ export default function BookedAllotmentSecureChat() {
   const appliedIceCountRef = useRef<number>(0);
   const appliedRemoteAnswerRef = useRef<boolean>(false);
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const iceFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
   const activeCallRef = useRef(activeCall);
   activeCallRef.current = activeCall;
 
@@ -410,7 +430,7 @@ export default function BookedAllotmentSecureChat() {
     ? computeRemainingSeconds(currentAllotment, nowMs)
     : 0;
 
-  const attachStreamsToElements = () => {
+  const attachStreamsToElements = (forceRemoteRebind = false) => {
     if (localVideoRef.current && localStreamRef.current) {
       if (localVideoRef.current.srcObject !== localStreamRef.current) {
         localVideoRef.current.srcObject = localStreamRef.current;
@@ -418,13 +438,13 @@ export default function BookedAllotmentSecureChat() {
       localVideoRef.current.play().catch(() => {});
     }
     if (remoteVideoRef.current && remoteStreamRef.current) {
-      if (remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
+      if (forceRemoteRebind || remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
         remoteVideoRef.current.srcObject = remoteStreamRef.current;
       }
       remoteVideoRef.current.play().catch(() => {});
     }
     if (remoteAudioRef.current && remoteStreamRef.current) {
-      if (remoteAudioRef.current.srcObject !== remoteStreamRef.current) {
+      if (forceRemoteRebind || remoteAudioRef.current.srcObject !== remoteStreamRef.current) {
         remoteAudioRef.current.srcObject = remoteStreamRef.current;
       }
       remoteAudioRef.current.play().catch(() => {});
@@ -461,9 +481,14 @@ export default function BookedAllotmentSecureChat() {
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
     if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
+    if (iceFlushTimerRef.current) {
+      clearTimeout(iceFlushTimerRef.current);
+      iceFlushTimerRef.current = null;
+    }
     appliedIceCountRef.current = 0;
     appliedRemoteAnswerRef.current = false;
     pendingIceRef.current = [];
+    setHasRemoteVideo(false);
     setActiveCall(null);
 
     if (notifyServer && closingCall?.callId) {
@@ -532,61 +557,86 @@ export default function BookedAllotmentSecureChat() {
     }
   };
 
+  const flushIceCandidates = (callId: string | undefined) => {
+    if (!callId || pendingIceRef.current.length === 0) return;
+    const batch = pendingIceRef.current.splice(0, pendingIceRef.current.length);
+    fetchAPI("/calls", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "ice",
+        call_id: callId,
+        candidates: batch,
+      }),
+    }).catch(() => {});
+  };
+
   const createConfiguredPeerConnection = (
     mode: "voice" | "video",
     localStream: MediaStream | null,
-    getCallId: () => string | undefined
+    getCallId: () => string | undefined,
+    deferLocalTracks = false
   ): RTCPeerConnection => {
     const pc = new RTCPeerConnection(RTC_CONFIG);
     const remoteStream = new MediaStream();
     remoteStreamRef.current = remoteStream;
 
-    if (localStream) {
-      localStream.getTracks().forEach((track) => {
-        pc.addTrack(track, localStream);
-      });
-    }
+    if (!deferLocalTracks) {
+      if (localStream) {
+        localStream.getTracks().forEach((track) => {
+          pc.addTrack(track, localStream);
+        });
+      }
 
-    // Ensure audio/video transceivers exist even if one peer joins receive-only without hardware
-    const hasAudioSender = pc.getSenders().some((s) => s.track?.kind === "audio");
-    if (!hasAudioSender) {
-      pc.addTransceiver("audio", { direction: "recvonly" });
-    }
-    if (mode === "video") {
-      const hasVideoSender = pc.getSenders().some((s) => s.track?.kind === "video");
-      if (!hasVideoSender) {
-        pc.addTransceiver("video", { direction: "recvonly" });
+      // Ensure audio/video transceivers exist even if one peer joins receive-only without hardware
+      const hasAudioSender = pc.getSenders().some((s) => s.track?.kind === "audio");
+      if (!hasAudioSender) {
+        pc.addTransceiver("audio", { direction: "recvonly" });
+      }
+      if (mode === "video") {
+        const hasVideoSender = pc.getSenders().some((s) => s.track?.kind === "video");
+        if (!hasVideoSender) {
+          pc.addTransceiver("video", { direction: "recvonly" });
+        }
       }
     }
 
     pc.ontrack = (event) => {
-      if (event.streams && event.streams[0]) {
-        event.streams[0].getTracks().forEach((track) => {
-          if (!remoteStream.getTracks().some((t) => t.id === track.id)) {
-            remoteStream.addTrack(track);
+      const incomingTracks =
+        event.streams && event.streams[0]
+          ? event.streams[0].getTracks()
+          : event.track
+          ? [event.track]
+          : [];
+
+      incomingTracks.forEach((track) => {
+        if (!remoteStream.getTracks().some((t) => t.id === track.id)) {
+          remoteStream.addTrack(track);
+        }
+        if (track.kind === "video") {
+          if (!track.muted) {
+            setHasRemoteVideo(true);
           }
-        });
-      } else if (event.track) {
-        remoteStream.addTrack(event.track);
-      }
-      attachStreamsToElements();
+          track.onunmute = () => {
+            setHasRemoteVideo(true);
+            attachStreamsToElements(true);
+          };
+        }
+      });
+      attachStreamsToElements(true);
     };
 
     pc.onicecandidate = (event) => {
-      if (!event.candidate) return;
-      const candJson = event.candidate.toJSON();
+      if (!event.candidate) {
+        flushIceCandidates(getCallId());
+        return;
+      }
+      pendingIceRef.current.push(event.candidate.toJSON());
       const callId = getCallId();
       if (callId) {
-        fetchAPI("/calls", {
-          method: "POST",
-          body: JSON.stringify({
-            action: "ice",
-            call_id: callId,
-            candidate: candJson,
-          }),
-        }).catch(() => {});
-      } else {
-        pendingIceRef.current.push(candJson);
+        if (iceFlushTimerRef.current) clearTimeout(iceFlushTimerRef.current);
+        iceFlushTimerRef.current = setTimeout(() => {
+          flushIceCandidates(getCallId());
+        }, 120);
       }
     };
 
@@ -864,19 +914,7 @@ export default function BookedAllotmentSecureChat() {
       }
 
       activeCallId = res.call.id;
-      if (pendingIceRef.current.length > 0) {
-        const queued = pendingIceRef.current.splice(0, pendingIceRef.current.length);
-        for (const cand of queued) {
-          fetchAPI("/calls", {
-            method: "POST",
-            body: JSON.stringify({
-              action: "ice",
-              call_id: activeCallId,
-              candidate: cand,
-            }),
-          }).catch(() => {});
-        }
-      }
+      flushIceCandidates(activeCallId);
       if (res.session) {
         setAllotments((prev) =>
           prev.map((item) =>
@@ -929,11 +967,26 @@ export default function BookedAllotmentSecureChat() {
     localStreamRef.current = stream;
 
     let activeCallId: string | undefined = callToAccept.id;
-    const pc = createConfiguredPeerConnection(callToAccept.mode, stream, () => activeCallId);
+    const pc = createConfiguredPeerConnection(callToAccept.mode, stream, () => activeCallId, true);
     pcRef.current = pc;
 
     try {
       await pc.setRemoteDescription(new RTCSessionDescription(callToAccept.offer));
+
+      // Bind local tracks onto the negotiated transceivers created by setRemoteDescription
+      if (stream) {
+        stream.getTracks().forEach((track) => {
+          pc.addTrack(track, stream);
+        });
+      }
+      pc.getTransceivers().forEach((transceiver) => {
+        const kind = transceiver.receiver?.track?.kind;
+        const hasLocal = stream ? stream.getTracks().some((t) => t.kind === kind) : false;
+        if (!hasLocal && transceiver.direction === "sendrecv") {
+          transceiver.direction = "recvonly";
+        }
+      });
+
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
 
@@ -1691,10 +1744,13 @@ export default function BookedAllotmentSecureChat() {
                       ref={remoteVideoRef}
                       autoPlay
                       playsInline
+                      muted
+                      onPlaying={() => setHasRemoteVideo(true)}
+                      onLoadedData={() => setHasRemoteVideo(true)}
                       className="w-full h-full object-cover"
                     />
                     <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-                      {activeCall.status !== "connected" && (
+                      {activeCall.status !== "connected" && !hasRemoteVideo && (
                         <div className="bg-black/60 backdrop-blur-xs px-4 py-2 rounded-xl border border-white/10">
                           <p className="text-xs font-semibold text-white">
                             {activeCall.status === "ringing"

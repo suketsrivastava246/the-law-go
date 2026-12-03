@@ -517,7 +517,23 @@ export async function syncFromSupabase(force = false): Promise<void> {
         });
         mergeArrayInPlace(db.appointments, hydrated);
       }
-      if (mRes.data && mRes.data.length > 0) mergeArrayInPlace(db.messages, mRes.data);
+      if (mRes.data && mRes.data.length > 0) {
+        const chatMsgs = mRes.data.filter(
+          (m: any) => m.conversation_key !== "__call_signal__" && m.sender_role !== "call_signal"
+        );
+        const callSignals = mRes.data
+          .filter(
+            (m: any) =>
+              (m.conversation_key === "__call_signal__" || m.sender_role === "call_signal") &&
+              m.attachment &&
+              typeof m.attachment === "object"
+          )
+          .map((m: any) => m.attachment as CallSignalSession);
+        mergeArrayInPlace(db.messages, chatMsgs);
+        if (callSignals.length > 0) {
+          mergeArrayInPlace(db.calls, callSignals);
+        }
+      }
       if (rRes.data && rRes.data.length > 0) mergeArrayInPlace(db.resources, rRes.data);
       if (sRes.data && sRes.data.length > 0) mergeArrayInPlace(db.slides, sRes.data);
       if (setRes.data) Object.assign(db.siteSettings, setRes.data);
@@ -560,6 +576,57 @@ export async function syncAppointmentsFromSupabase(): Promise<void> {
     }
   } catch (err) {
     console.error("Fast appointment sync warning:", err);
+  }
+}
+
+export async function syncCallsFromSupabase(): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  try {
+    const { data, error } = await supabase
+      .from("messages")
+      .select("id, attachment")
+      .eq("conversation_key", "__call_signal__");
+    if (error || !data) return;
+
+    const remoteCalls = data
+      .map((row: any) => row.attachment as CallSignalSession | null)
+      .filter((c): c is CallSignalSession => Boolean(c && c.id));
+
+    mergeArrayInPlace(db.calls, remoteCalls);
+  } catch (err) {
+    console.error("Call sync warning:", err);
+  }
+}
+
+export async function persistCallToSupabase(call: CallSignalSession): Promise<void> {
+  if (!isSupabaseConfigured || !supabase || !call?.id) return;
+  try {
+    const { error } = await supabase.from("messages").upsert({
+      id: call.id,
+      conversation_key: "__call_signal__",
+      appointment_id: call.appointment_id,
+      sender_role: "call_signal",
+      sender_name: call.caller_name,
+      text: call.conversation_key,
+      time: call.updated_at,
+      status: call.status,
+      attachment: call,
+      created_at: call.created_at,
+    });
+    if (error) {
+      console.error("Supabase call upsert warning:", error.message);
+    }
+  } catch (err) {
+    console.error("Failed to persist call to Supabase:", err);
+  }
+}
+
+export async function deleteCallFromSupabase(callId: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase || !callId) return;
+  try {
+    await supabase.from("messages").delete().eq("id", callId);
+  } catch {
+    // ignore cleanup errors
   }
 }
 

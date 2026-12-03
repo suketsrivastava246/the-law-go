@@ -1,11 +1,16 @@
 import { NextResponse } from "next/server";
 import {
+  CallIceCandidatePayload,
   CallSignalSession,
   db,
+  deleteCallFromSupabase,
   findPaidAppointmentsForPair,
   getAppointmentSessionState,
   getUserFromRequest,
+  persistCallToSupabase,
   persistToSupabase,
+  syncCallsFromSupabase,
+  syncFromSupabase,
 } from "@/lib/dataStore";
 
 function resolveCallConversation(
@@ -82,14 +87,39 @@ function resolveCallConversation(
   } as const;
 }
 
-function pruneOldCalls() {
+async function pruneOldCalls() {
   const cutoff = Date.now() - 10 * 60_000;
+  const toDelete: string[] = [];
   for (let i = db.calls.length - 1; i >= 0; i--) {
     const updatedMs = new Date(db.calls[i].updated_at).getTime();
     if (updatedMs < cutoff && db.calls[i].status !== "accepted") {
+      toDelete.push(db.calls[i].id);
       db.calls.splice(i, 1);
     }
   }
+  for (const id of toDelete) {
+    await deleteCallFromSupabase(id);
+  }
+}
+
+function appendUniqueIceCandidates(
+  target: CallIceCandidatePayload[],
+  incoming: CallIceCandidatePayload[]
+): boolean {
+  const seen = new Set(
+    target.map((c) => `${c.candidate}|${c.sdpMid ?? ""}|${c.sdpMLineIndex ?? ""}`)
+  );
+  let added = false;
+  for (const cand of incoming) {
+    if (!cand || !cand.candidate) continue;
+    const key = `${cand.candidate}|${cand.sdpMid ?? ""}|${cand.sdpMLineIndex ?? ""}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      target.push(cand);
+      added = true;
+    }
+  }
+  return added;
 }
 
 function syncCallExpiration(call: CallSignalSession) {
@@ -101,6 +131,7 @@ function syncCallExpiration(call: CallSignalSession) {
   if (!hasOpenPaid) {
     call.status = "expired";
     call.updated_at = new Date().toISOString();
+    persistCallToSupabase(call);
   }
   return call;
 }
@@ -111,7 +142,11 @@ export async function GET(req: Request) {
     return NextResponse.json({ detail: "Not authenticated" }, { status: 401 });
   }
 
-  pruneOldCalls();
+  if (db.users.length === 0 || db.lawyers.length === 0 || db.appointments.length === 0) {
+    await syncFromSupabase();
+  }
+  await syncCallsFromSupabase();
+  await pruneOldCalls();
 
   const { searchParams } = new URL(req.url);
   const callId = searchParams.get("call_id");
@@ -171,7 +206,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ detail: "Authentication required" }, { status: 401 });
     }
 
-    pruneOldCalls();
+    if (db.users.length === 0 || db.lawyers.length === 0 || db.appointments.length === 0) {
+      await syncFromSupabase();
+    }
+    await syncCallsFromSupabase();
+    await pruneOldCalls();
     const body = await req.json();
     const {
       action,
@@ -182,6 +221,7 @@ export async function POST(req: Request) {
       offer,
       answer,
       candidate,
+      candidates,
     } = body;
 
     if (action === "initiate") {
@@ -233,6 +273,7 @@ export async function POST(req: Request) {
         ) {
           existing.status = "ended";
           existing.updated_at = nowIso;
+          await persistCallToSupabase(existing);
         }
       }
 
@@ -260,6 +301,7 @@ export async function POST(req: Request) {
       };
 
       db.calls.push(newCall);
+      await persistCallToSupabase(newCall);
 
       return NextResponse.json(
         {
@@ -312,17 +354,23 @@ export async function POST(req: Request) {
       call.answer = answer || null;
       call.status = "accepted";
       call.updated_at = nowIso;
+      await persistCallToSupabase(call);
       return NextResponse.json({ call });
     }
 
     if (action === "ice") {
-      if (candidate) {
-        if (call.caller_user_id === user.id) {
-          call.caller_candidates.push(candidate);
-        } else {
-          call.callee_candidates.push(candidate);
+      const incomingCandidates: CallIceCandidatePayload[] = Array.isArray(candidates)
+        ? candidates
+        : candidate
+        ? [candidate]
+        : [];
+      if (incomingCandidates.length > 0) {
+        const target =
+          call.caller_user_id === user.id ? call.caller_candidates : call.callee_candidates;
+        if (appendUniqueIceCandidates(target, incomingCandidates)) {
+          call.updated_at = nowIso;
+          await persistCallToSupabase(call);
         }
-        call.updated_at = nowIso;
       }
       return NextResponse.json({ call });
     }
@@ -331,6 +379,7 @@ export async function POST(req: Request) {
       if (call.status === "ringing" || call.status === "accepted") {
         call.status = "rejected";
         call.updated_at = nowIso;
+        await persistCallToSupabase(call);
       }
       return NextResponse.json({ call });
     }
@@ -339,6 +388,7 @@ export async function POST(req: Request) {
       if (call.status === "ringing" || call.status === "accepted") {
         call.status = body.expired ? "expired" : "ended";
         call.updated_at = nowIso;
+        await persistCallToSupabase(call);
       }
       return NextResponse.json({ call });
     }
