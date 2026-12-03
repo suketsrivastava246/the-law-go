@@ -519,12 +519,12 @@ export async function syncFromSupabase(force = false): Promise<void> {
       }
       if (mRes.data && mRes.data.length > 0) {
         const chatMsgs = mRes.data.filter(
-          (m: any) => m.conversation_key !== "__call_signal__" && m.sender_role !== "call_signal"
+          (m: any) => m.conversation_key !== "__call_signal__"
         );
         const callSignals = mRes.data
           .filter(
             (m: any) =>
-              (m.conversation_key === "__call_signal__" || m.sender_role === "call_signal") &&
+              m.conversation_key === "__call_signal__" &&
               m.attachment &&
               typeof m.attachment === "object"
           )
@@ -604,12 +604,12 @@ export async function persistCallToSupabase(call: CallSignalSession): Promise<vo
     const { error } = await supabase.from("messages").upsert({
       id: call.id,
       conversation_key: "__call_signal__",
-      appointment_id: call.appointment_id,
-      sender_role: "call_signal",
+      appointment_id: null,
+      sender_role: call.caller_role === "lawyer" ? "lawyer" : "client",
       sender_name: call.caller_name,
       text: call.conversation_key,
       time: call.updated_at,
-      status: call.status,
+      status: "sent",
       attachment: call,
       created_at: call.created_at,
     });
