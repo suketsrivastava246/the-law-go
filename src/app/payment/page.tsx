@@ -46,10 +46,7 @@ const UPI_OPTIONS = [
   { id: "amazonpay", name: "Amazon Pay UPI", badge: "Amazon", desc: "Pay with Amazon Pay UPI" },
   { id: "cred", name: "CRED Pay", badge: "CRED", desc: "Pay via CRED UPI" },
   { id: "whatsapp", name: "WhatsApp Pay", badge: "WA Pay", desc: "Pay inside WhatsApp UPI" },
-  { id: "upi_id", name: "Any UPI ID / VPA", badge: "@upi", desc: "Enter any custom UPI ID" },
 ] as const;
-
-const UPI_SUFFIXES = ["@mbk", "@okicici", "@oksbi", "@okhdfcbank", "@ybl", "@ibl", "@axl", "@paytm", "@upi"];
 
 const BANKS = [
   "HDFC Bank",
@@ -70,8 +67,6 @@ export default function PaymentPage() {
 
   const [category, setCategory] = useState<PaymentCategory>("upi");
   const [selectedUpiOption, setSelectedUpiOption] = useState<string>("qr");
-  const [upiIdInput, setUpiIdInput] = useState("");
-  const [utrReference, setUtrReference] = useState("");
 
   // Dynamic QR Generator state
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -145,11 +140,6 @@ export default function PaymentPage() {
     setTimeout(() => setCopiedVpa(false), 1800);
   };
 
-  const applyUpiSuffix = (suffix: string) => {
-    const base = (upiIdInput.split("@")[0] || "yourname").trim();
-    setUpiIdInput(`${base}${suffix}`);
-  };
-
   const handleConfirmPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft) return;
@@ -158,11 +148,6 @@ export default function PaymentPage() {
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
     if (!token) {
       setErrorMsg("Please sign in to complete your payment and confirm your consultation.");
-      return;
-    }
-
-    if (category === "upi" && selectedUpiOption === "upi_id" && !upiIdInput.includes("@")) {
-      setErrorMsg("Please enter a valid UPI ID (for example: name@okicici or mobile@ybl).");
       return;
     }
 
@@ -197,7 +182,7 @@ export default function PaymentPage() {
           payment_status: "paid",
           paid_amount: draft.fee_amount,
           payment_method: resolvedMethod,
-          payment_reference: utrReference.trim() || `PAY-${Date.now()}`,
+          payment_reference: `PAY-${Date.now()}`,
         }),
       });
 
@@ -483,49 +468,6 @@ export default function PaymentPage() {
                       Click <strong>Generate QR Code</strong> above to display a scannable UPI QR code for ₹{draft.fee_amount}.
                     </div>
                   )}
-                </div>
-
-                {/* Custom UPI ID + UTR Reference */}
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      {selectedUpiOption === "upi_id"
-                        ? "Enter Your UPI ID (Required)"
-                        : `Your ${activeUpiObj?.name || "UPI"} ID (Optional)`}
-                    </label>
-                    <input
-                      type="text"
-                      value={upiIdInput}
-                      onChange={(e) => setUpiIdInput(e.target.value)}
-                      placeholder="username@okicici"
-                      className="w-full p-2.5 border border-gray-300 rounded-lg text-sm font-mono focus:ring-2 focus:ring-primary"
-                    />
-                    <div className="flex flex-wrap gap-1.5 mt-2">
-                      {UPI_SUFFIXES.map((sfx) => (
-                        <button
-                          key={sfx}
-                          type="button"
-                          onClick={() => applyUpiSuffix(sfx)}
-                          className="text-[10px] px-2 py-0.5 rounded bg-slate-100 hover:bg-blue-50 hover:text-primary border border-gray-200 font-mono"
-                        >
-                          {sfx}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      UPI / UTR Reference Number (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={utrReference}
-                      onChange={(e) => setUtrReference(e.target.value)}
-                      placeholder="Auto-generated if left blank"
-                      className="w-full p-2.5 border border-gray-300 rounded-lg text-sm font-mono focus:ring-2 focus:ring-primary"
-                    />
-                  </div>
                 </div>
               </div>
             )}
