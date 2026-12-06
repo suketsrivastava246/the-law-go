@@ -59,3 +59,8 @@ thelawgo.db
 # whatsapp session auth
 /.baileys_auth/
 /.baileys_policy.json
+
+# Local Netlify folder
+.netlify
+
+.vercel
