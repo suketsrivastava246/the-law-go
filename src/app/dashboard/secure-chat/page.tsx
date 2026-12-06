@@ -639,6 +639,9 @@ export default function BookedAllotmentSecureChat() {
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       const audioCtx = new AudioCtx();
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
       recordingAudioCtxRef.current = audioCtx;
       const dest = audioCtx.createMediaStreamDestination();
 
@@ -671,25 +674,29 @@ export default function BookedAllotmentSecureChat() {
           ctx2d.fillRect(0, 0, canvas.width, canvas.height);
 
           const rv = remoteVideoRef.current;
+          const lv = localVideoRef.current;
           if (rv && rv.readyState >= 2 && rv.videoWidth > 0) {
             const scale = Math.min(canvas.width / rv.videoWidth, canvas.height / rv.videoHeight);
             const dw = rv.videoWidth * scale;
             const dh = rv.videoHeight * scale;
             ctx2d.drawImage(rv, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
-          }
-
-          const lv = localVideoRef.current;
-          if (lv && lv.readyState >= 2 && lv.videoWidth > 0 && !activeCallRef.current?.cameraOff) {
-            const pipW = 192;
-            const pipH = 108;
-            const px = canvas.width - pipW - 16;
-            const py = canvas.height - pipH - 16;
-            ctx2d.save();
-            ctx2d.strokeStyle = "#10b981";
-            ctx2d.lineWidth = 2;
-            ctx2d.strokeRect(px - 1, py - 1, pipW + 2, pipH + 2);
-            ctx2d.drawImage(lv, px, py, pipW, pipH);
-            ctx2d.restore();
+            if (lv && lv.readyState >= 2 && lv.videoWidth > 0 && !activeCallRef.current?.cameraOff) {
+              const pipW = 192;
+              const pipH = 108;
+              const px = canvas.width - pipW - 16;
+              const py = canvas.height - pipH - 16;
+              ctx2d.save();
+              ctx2d.strokeStyle = "#10b981";
+              ctx2d.lineWidth = 2;
+              ctx2d.strokeRect(px - 1, py - 1, pipW + 2, pipH + 2);
+              ctx2d.drawImage(lv, px, py, pipW, pipH);
+              ctx2d.restore();
+            }
+          } else if (lv && lv.readyState >= 2 && lv.videoWidth > 0 && !activeCallRef.current?.cameraOff) {
+            const scale = Math.min(canvas.width / lv.videoWidth, canvas.height / lv.videoHeight);
+            const dw = lv.videoWidth * scale;
+            const dh = lv.videoHeight * scale;
+            ctx2d.drawImage(lv, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
           }
         }, 1000 / 15);
 

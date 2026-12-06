@@ -67,9 +67,6 @@ export default function RecordingsPage() {
       if (me) setUser(me);
       if (recRes?.recordings) {
         setRecordings(recRes.recordings);
-        if (!selectedRec && recRes.recordings.length > 0) {
-          setSelectedRec(recRes.recordings[0]);
-        }
       }
     } catch {
       // ignore load errors
@@ -222,52 +219,6 @@ export default function RecordingsPage() {
           </button>
         </div>
 
-        {/* Active Player */}
-        {selectedRec && (
-          <div className="bg-slate-950 rounded-2xl border border-slate-800 overflow-hidden shadow-lg">
-            <div className="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 text-white">
-              <div className="flex items-center gap-3">
-                <span className="p-2 rounded-lg bg-rose-500/20 text-rose-400">
-                  {selectedRec.mode === "video" ? <Video className="h-4 w-4" /> : <Phone className="h-4 w-4" />}
-                </span>
-                <div>
-                  <p className="text-sm font-bold">
-                    {selectedRec.client_name} &amp; {selectedRec.lawyer_name}
-                  </p>
-                  <p className="text-[11px] text-slate-400">
-                    {new Date(selectedRec.created_at).toLocaleString()} • Duration{" "}
-                    {formatDuration(selectedRec.duration_seconds)} • {selectedRec.size_label}
-                  </p>
-                </div>
-              </div>
-              <a
-                href={selectedRec.data_url}
-                download={`recording-${selectedRec.id}.webm`}
-                className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-slate-950 text-xs font-bold flex items-center gap-1.5"
-              >
-                <Download className="h-3.5 w-3.5" /> Download Recording
-              </a>
-            </div>
-            <div className="p-4 flex items-center justify-center bg-black">
-              {selectedRec.mode === "video" ? (
-                <video
-                  key={selectedRec.id}
-                  src={selectedRec.data_url}
-                  controls
-                  className="w-full max-h-[420px] rounded-lg"
-                />
-              ) : (
-                <audio
-                  key={selectedRec.id}
-                  src={selectedRec.data_url}
-                  controls
-                  className="w-full max-w-xl my-6"
-                />
-              )}
-            </div>
-          </div>
-        )}
-
         {/* Search + List */}
         <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
           <div className="p-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
@@ -363,6 +314,50 @@ export default function RecordingsPage() {
             </div>
           )}
         </div>
+
+        {/* Compact Playback Modal when user clicks Play */}
+        {selectedRec && (
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-slate-950 border border-slate-800 rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl">
+              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-3 text-white">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold truncate">
+                    {selectedRec.client_name} &amp; {selectedRec.lawyer_name}
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    {formatDuration(selectedRec.duration_seconds)} • {selectedRec.size_label}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedRec(null)}
+                  className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="p-4 bg-black flex justify-center">
+                {selectedRec.mode === "video" ? (
+                  <video
+                    key={selectedRec.id}
+                    src={selectedRec.data_url}
+                    controls
+                    autoPlay
+                    className="w-full max-h-[360px] rounded-lg"
+                  />
+                ) : (
+                  <audio
+                    key={selectedRec.id}
+                    src={selectedRec.data_url}
+                    controls
+                    autoPlay
+                    className="w-full my-4"
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </main>
     </div>
   );
