@@ -13,12 +13,25 @@ import {
 } from "lucide-react";
 import { fetchAPI } from "@/lib/api";
 
+const TURN_URL = process.env.NEXT_PUBLIC_TURN_URL || "";
+const TURN_USERNAME = process.env.NEXT_PUBLIC_TURN_USERNAME || "";
+const TURN_CREDENTIAL = process.env.NEXT_PUBLIC_TURN_CREDENTIAL || "";
+
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
     { urls: "stun:stun.l.google.com:19302" },
     { urls: "stun:stun1.l.google.com:19302" },
     { urls: "stun:stun2.l.google.com:19302" },
     { urls: "stun:stun.cloudflare.com:3478" },
+    ...(TURN_URL
+      ? [
+          {
+            urls: TURN_URL.split(",").map((u) => u.trim()).filter(Boolean),
+            ...(TURN_USERNAME ? { username: TURN_USERNAME } : {}),
+            ...(TURN_CREDENTIAL ? { credential: TURN_CREDENTIAL } : {}),
+          },
+        ]
+      : []),
   ],
   iceCandidatePoolSize: 10,
 };
@@ -970,6 +983,12 @@ export default function BookedAllotmentSecureChat() {
       if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
         tuneVideoSenderQuality(pc);
         setActiveCall((prev) => (prev ? { ...prev, status: "connected" } : prev));
+      } else if (pc.iceConnectionState === "failed") {
+        try {
+          pc.restartIce();
+        } catch {
+          // ignore restartIce error
+        }
       }
     };
 
@@ -2288,6 +2307,15 @@ export default function BookedAllotmentSecureChat() {
                               ? "Connecting voice call..."
                               : "Voice Call Connected"}
                           </p>
+                          {audioBlocked && (
+                            <button
+                              type="button"
+                              onClick={() => attachStreamsToElements(true)}
+                              className="mt-4 px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold shadow-xl animate-bounce"
+                            >
+                              🔊 Tap Here to Enable Call Audio
+                            </button>
+                          )}
                         </div>
                       )}
 
