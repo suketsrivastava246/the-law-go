@@ -13,22 +13,35 @@ import {
 } from "lucide-react";
 import { fetchAPI } from "@/lib/api";
 
+const TURN_URL = process.env.NEXT_PUBLIC_TURN_URL || "";
+const TURN_USERNAME = process.env.NEXT_PUBLIC_TURN_USERNAME || "";
+const TURN_CREDENTIAL = process.env.NEXT_PUBLIC_TURN_CREDENTIAL || "";
+
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
     { urls: "stun:stun.l.google.com:19302" },
     { urls: "stun:stun1.l.google.com:19302" },
     { urls: "stun:stun2.l.google.com:19302" },
     { urls: "stun:stun.cloudflare.com:3478" },
-    ...(process.env.NEXT_PUBLIC_TURN_URL
+    ...(TURN_URL
       ? [
           {
-            urls: process.env.NEXT_PUBLIC_TURN_URL,
-            username: process.env.NEXT_PUBLIC_TURN_USERNAME || "",
-            credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || "",
+            urls: Array.from(
+              new Set([
+                TURN_URL,
+                "turn:global.relay.metered.ca:80",
+                "turn:global.relay.metered.ca:80?transport=tcp",
+                "turn:global.relay.metered.ca:443",
+                "turns:global.relay.metered.ca:443?transport=tcp",
+              ])
+            ),
+            username: TURN_USERNAME,
+            credential: TURN_CREDENTIAL,
           },
         ]
       : []),
   ],
+  iceTransportPolicy: "all",
   iceCandidatePoolSize: 10,
 };
 
