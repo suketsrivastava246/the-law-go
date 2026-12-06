@@ -117,17 +117,21 @@ export function hasSavedWhatsAppAuth(): boolean {
 }
 
 export function getWhatsAppStatus() {
+  const hasGreenApi = Boolean(
+    process.env.GREEN_API_INSTANCE_ID?.trim() && process.env.GREEN_API_TOKEN?.trim()
+  );
   return {
-    status: waState.status,
+    status: hasGreenApi ? "connected" : waState.status,
     qrDataUrl: waState.qrDataUrl,
     connectedNumber: waState.connectedNumber,
-    connectedName: waState.connectedName,
+    connectedName: hasGreenApi ? "Green-API WhatsApp" : waState.connectedName,
     lastError: waState.lastError,
-    hasSavedSession: hasSavedWhatsAppAuth(),
-    deliveryMode: waState.deliveryMode,
+    hasSavedSession: hasGreenApi || hasSavedWhatsAppAuth(),
+    deliveryMode: hasGreenApi && waState.deliveryMode === "paused" ? "live" : waState.deliveryMode,
     allowedNumbers: waState.allowedNumbers,
     hasCloudApi: Boolean(
-      process.env.WHATSAPP_ACCESS_TOKEN?.trim() && process.env.WHATSAPP_PHONE_NUMBER_ID?.trim()
+      hasGreenApi ||
+        (process.env.WHATSAPP_ACCESS_TOKEN?.trim() && process.env.WHATSAPP_PHONE_NUMBER_ID?.trim())
     ),
   };
 }
@@ -304,14 +308,18 @@ export async function sendDirectWhatsAppText(
   digits: string,
   text: string
 ): Promise<{ sent: boolean; error?: string }> {
-  if (waState.deliveryMode === "paused") {
+  const greenId = process.env.GREEN_API_INSTANCE_ID?.trim();
+  const greenToken = process.env.GREEN_API_TOKEN?.trim();
+  const effectiveMode = greenId && greenToken && waState.deliveryMode === "paused" ? "live" : waState.deliveryMode;
+
+  if (effectiveMode === "paused") {
     return {
       sent: false,
       error: "WhatsApp sending is paused because the site is in pre-launch / test mode.",
     };
   }
 
-  if (waState.deliveryMode === "allowlist") {
+  if (effectiveMode === "allowlist") {
     const cleanDigits = digits.replace(/\D/g, "");
     const isAllowed = waState.allowedNumbers.some(
       (allowed) => cleanDigits === allowed || cleanDigits.endsWith(allowed) || allowed.endsWith(cleanDigits)
@@ -321,6 +329,30 @@ export async function sendDirectWhatsAppText(
         sent: false,
         error: `Blocked WhatsApp send to +${cleanDigits}: not in assigned/allowed test numbers.`,
       };
+    }
+  }
+
+  if (greenId && greenToken) {
+    try {
+      const cleanDigits = digits.replace(/\D/g, "");
+      const res = await fetch(
+        `https://api.green-api.com/waInstance${greenId}/sendMessage/${greenToken}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chatId: `${cleanDigits}@c.us`,
+            message: text,
+          }),
+        }
+      );
+      if (!res.ok) {
+        const errText = await res.text().catch(() => res.statusText);
+        return { sent: false, error: `Green-API error: ${errText}` };
+      }
+      return { sent: true };
+    } catch (err: any) {
+      return { sent: false, error: err?.message || "Failed to send via Green-API" };
     }
   }
 
