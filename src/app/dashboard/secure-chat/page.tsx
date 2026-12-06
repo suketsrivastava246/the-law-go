@@ -2542,16 +2542,6 @@ export default function BookedAllotmentSecureChat() {
 
                       {/* Message Content */}
                       <p className="leading-relaxed whitespace-pre-wrap select-text">{msg.text}</p>
-
-                      {/* Timestamp & Double Checkmarks (✓✓) */}
-                      <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-gray-300/80">
-                        <span>{msg.time}</span>
-                        {isOutgoing && (
-                          <span className="text-[#53bdeb]" title="Delivered and Read">
-                            <CheckCheck className="h-3.5 w-3.5 inline" />
-                          </span>
-                        )}
-                      </div>
                     </div>
                   </div>
                 );
