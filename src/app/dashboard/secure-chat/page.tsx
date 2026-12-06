@@ -18,6 +18,31 @@ const TURN_URL = process.env.NEXT_PUBLIC_TURN_URL || "";
 const TURN_USERNAME = process.env.NEXT_PUBLIC_TURN_USERNAME || "";
 const TURN_CREDENTIAL = process.env.NEXT_PUBLIC_TURN_CREDENTIAL || "";
 
+function buildTurnUrls(primaryUrl: string): string[] {
+  if (!primaryUrl) return [];
+  if (primaryUrl.includes("metered.ca")) {
+    return Array.from(
+      new Set([
+        primaryUrl,
+        "turn:global.relay.metered.ca:80",
+        "turn:global.relay.metered.ca:80?transport=tcp",
+        "turn:global.relay.metered.ca:443",
+        "turns:global.relay.metered.ca:443?transport=tcp",
+      ])
+    );
+  }
+  if (primaryUrl.includes("expressturn.com")) {
+    return Array.from(
+      new Set([
+        primaryUrl,
+        "turn:free.expressturn.com:3478",
+        "turn:free.expressturn.com:3478?transport=tcp",
+      ])
+    );
+  }
+  return [primaryUrl];
+}
+
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
     { urls: "stun:stun.l.google.com:19302" },
@@ -27,15 +52,7 @@ const RTC_CONFIG: RTCConfiguration = {
     ...(TURN_URL
       ? [
           {
-            urls: Array.from(
-              new Set([
-                TURN_URL,
-                "turn:global.relay.metered.ca:80",
-                "turn:global.relay.metered.ca:80?transport=tcp",
-                "turn:global.relay.metered.ca:443",
-                "turns:global.relay.metered.ca:443?transport=tcp",
-              ])
-            ),
+            urls: buildTurnUrls(TURN_URL),
             username: TURN_USERNAME,
             credential: TURN_CREDENTIAL,
           },
