@@ -519,7 +519,10 @@ export async function syncFromSupabase(force = false): Promise<void> {
         supabase.from("users").select("*"),
         supabase.from("lawyers").select("*"),
         supabase.from("appointments").select("*"),
-        supabase.from("messages").select("*"),
+        supabase
+          .from("messages")
+          .select("*")
+          .not("conversation_key", "in", "(__call_signal__,__call_ice__,__call_recording__)"),
         supabase.from("resources").select("*"),
         supabase.from("hero_slides").select("*"),
         supabase.from("site_settings").select("*").single(),

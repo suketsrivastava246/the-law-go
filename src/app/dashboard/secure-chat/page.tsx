@@ -450,7 +450,7 @@ export default function BookedAllotmentSecureChat() {
           if (!params.encodings || params.encodings.length === 0) {
             params.encodings = [{}];
           }
-          params.encodings[0].maxBitrate = 1_500_000;
+          params.encodings[0].maxBitrate = 2_000_000;
           params.degradationPreference = "maintain-resolution";
           sender.setParameters(params).catch(() => {});
         } catch {
@@ -469,8 +469,8 @@ export default function BookedAllotmentSecureChat() {
     }
     const isVideoMode = activeCallRef.current?.mode === "video" && !callMinimized;
     if (remoteVideoRef.current && remoteStreamRef.current && isVideoMode) {
-      if (forceRemoteRebind || remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
-        remoteVideoRef.current.srcObject = remoteStreamRef.current;
+      if (forceRemoteRebind || !remoteVideoRef.current.srcObject) {
+        remoteVideoRef.current.srcObject = new MediaStream(remoteStreamRef.current.getTracks());
       }
       // Keep video element muted so browser autoplay never blocks video; audio plays via remoteAudioRef
       remoteVideoRef.current.muted = true;
@@ -1065,7 +1065,7 @@ export default function BookedAllotmentSecureChat() {
     };
 
     pollCalls();
-    const intervalMs = activeCall ? 700 : 1500;
+    const intervalMs = activeCall ? 1500 : 2500;
     const id = setInterval(pollCalls, intervalMs);
     return () => clearInterval(id);
   }, [currentUser, allotments, Boolean(activeCall)]);
