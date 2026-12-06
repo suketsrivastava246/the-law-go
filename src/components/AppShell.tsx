@@ -7,6 +7,7 @@ import { Lock, LogIn, UserPlus, Scale } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import FloatingAI from "@/components/FloatingAI";
+import LawLoader from "@/components/LawLoader";
 import { UILanguageProvider } from "@/lib/uiLanguage";
 import { getCachedAuthMe } from "@/lib/api";
 
@@ -130,7 +131,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <main className="flex-grow">
             {authStatus === "checking" ? (
               <div className="min-h-[75vh] flex items-center justify-center bg-ivory">
-                <div className="w-8 h-8 border-4 border-navy/20 border-t-navy rounded-full animate-spin" />
+                <LawLoader size="md" />
               </div>
             ) : (
               <AuthLockGate pathname={pathname} />
@@ -157,7 +158,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         {gateBlocked ? (
           authStatus === "checking" ? (
             <div className="min-h-[75vh] flex items-center justify-center bg-ivory">
-              <div className="w-8 h-8 border-4 border-navy/20 border-t-navy rounded-full animate-spin" />
+              <LawLoader size="md" />
             </div>
           ) : (
             <AuthLockGate pathname={pathname} />

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, use } from "react";
 import Link from "next/link";
+import LawLoader from "@/components/LawLoader";
 import { ArrowLeft, Star, MapPin, ShieldCheck, Clock, Award, GraduationCap, Languages, MessageSquare, Calendar, ExternalLink } from "lucide-react";
 import API_BASE from "@/lib/api";
 
@@ -42,7 +43,7 @@ export default function LawyerProfilePage({ params }: { params: Promise<{ id: st
     return (
       <div className="min-h-screen bg-ivory flex items-center justify-center p-8">
         <div className="text-center">
-          <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+          <LawLoader size="lg" className="mx-auto mb-4" />
           <p className="text-gray-600 font-medium">Loading verified lawyer credentials...</p>
         </div>
       </div>

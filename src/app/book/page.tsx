@@ -3,6 +3,7 @@ import API_BASE from "@/lib/api";
 
 import { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
+import LawLoader from "@/components/LawLoader";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, ChevronRight, Calendar, Clock, Video, Phone, MessageSquare, AlertCircle, UserCheck, CreditCard } from "lucide-react";
 import { fetchAPI } from "@/lib/api";
@@ -508,7 +509,7 @@ export default function BookingPage() {
   return (
     <Suspense fallback={
       <div className="min-h-screen bg-ivory flex items-center justify-center p-8">
-        <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
+        <LawLoader size="md" />
       </div>
     }>
       <BookingContent />

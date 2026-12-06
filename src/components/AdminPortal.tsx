@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import LawLoader from "@/components/LawLoader";
 import API_BASE from "@/lib/api";
 import {
   Shield, Trash2, Edit3, Plus, Scale, BookOpen,
@@ -849,7 +850,7 @@ export default function AdminPortal() {
     return (
       <div className="min-h-screen bg-ivory flex items-center justify-center p-8">
         <div className="text-center">
-          <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+          <LawLoader size="lg" className="mx-auto mb-4" />
           <p className="text-gray-600 font-medium text-sm">Verifying administrative credentials...</p>
         </div>
       </div>
@@ -1543,7 +1544,7 @@ export default function AdminPortal() {
 
             {clientsLoading ? (
               <div className="py-20 text-center">
-                <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+                <LawLoader size="md" className="mx-auto mb-3" />
                 <p className="text-sm text-gray-500">Loading registered clients...</p>
               </div>
             ) : filteredClients.length === 0 ? (
@@ -2262,7 +2263,7 @@ export default function AdminPortal() {
 
                   {adminsLoading ? (
                     <div className="py-12 text-center">
-                      <div className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+                      <LawLoader size="sm" className="mx-auto mb-2" />
                       <p className="text-xs text-gray-500">Loading administrators...</p>
                     </div>
                   ) : filteredAdmins.length === 0 ? (
@@ -3637,7 +3638,7 @@ export default function AdminPortal() {
             <div className="p-5 overflow-y-auto space-y-3 flex-1 bg-slate-50/70">
               {consultationsLoading ? (
                 <div className="py-16 text-center">
-                  <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+                  <LawLoader size="sm" className="mx-auto mb-2" />
                   <p className="text-xs text-gray-500">Loading consultations...</p>
                 </div>
               ) : scopedConsultations.length === 0 ? (

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { fetchAPI } from "@/lib/api";
+import LawLoader from "@/components/LawLoader";
 import AdminPortal from "@/components/AdminPortal";
 import SidebarPreferences from "@/components/SidebarPreferences";
 import { useUILanguage } from "@/lib/uiLanguage";
@@ -307,7 +308,7 @@ export default function UserDashboard() {
     return (
       <div className="min-h-screen bg-ivory flex items-center justify-center p-8">
         <div className="text-center">
-          <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+          <LawLoader size="lg" className="mx-auto mb-4" />
           <p className="text-gray-600 font-medium">Loading your secure legal dashboard...</p>
         </div>
       </div>

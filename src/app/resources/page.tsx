@@ -3,6 +3,7 @@ import API_BASE from "@/lib/api";
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import LawLoader from "@/components/LawLoader";
 import { 
   Search, Book, FileText, Scale, Landmark, Shield, AlertCircle, 
   ArrowRight, Clock, MapPin, Download, ExternalLink, Eye, X, Lock, LogIn, UserPlus
@@ -112,7 +113,7 @@ export default function ResourcesPage() {
         {/* Resources Grid */}
         {loading ? (
           <div className="py-20 text-center">
-            <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+            <LawLoader size="md" className="mx-auto mb-3" />
             <p className="text-sm text-gray-500">Loading library resources...</p>
           </div>
         ) : filteredResources.length === 0 ? (

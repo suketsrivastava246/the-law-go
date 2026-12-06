@@ -7,6 +7,7 @@ import {
   ShieldCheck, AlertCircle, Plus, CheckCircle, XCircle, RotateCcw 
 } from "lucide-react";
 import { fetchAPI } from "@/lib/api";
+import LawLoader from "@/components/LawLoader";
 
 export default function AppointmentsListPage() {
   const [appointments, setAppointments] = useState<any[]>([]);
@@ -93,7 +94,7 @@ export default function AppointmentsListPage() {
 
         {loading ? (
           <div className="py-20 text-center">
-            <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+            <LawLoader size="md" className="mx-auto mb-3" />
             <p className="text-sm text-gray-500">Loading appointments from database...</p>
           </div>
         ) : appointments.length === 0 ? (

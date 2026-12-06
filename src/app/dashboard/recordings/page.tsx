@@ -19,6 +19,7 @@ import {
   Video,
 } from "lucide-react";
 import { fetchAPI } from "@/lib/api";
+import LawLoader from "@/components/LawLoader";
 
 interface CallRecordingItem {
   id: string;
@@ -106,7 +107,7 @@ export default function RecordingsPage() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+          <LawLoader size="md" />
           <p className="text-sm font-medium text-gray-500">Loading Consultation Recordings...</p>
         </div>
       </div>

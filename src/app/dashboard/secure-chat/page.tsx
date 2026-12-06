@@ -12,6 +12,7 @@ import {
   PanelLeftClose, PanelLeftOpen, Eye, Maximize2, Minimize2, Disc, Square
 } from "lucide-react";
 import { fetchAPI } from "@/lib/api";
+import LawLoader from "@/components/LawLoader";
 
 const TURN_URL = process.env.NEXT_PUBLIC_TURN_URL || "";
 const TURN_USERNAME = process.env.NEXT_PUBLIC_TURN_USERNAME || "";
@@ -1673,7 +1674,7 @@ export default function BookedAllotmentSecureChat() {
     return (
       <div className="h-full w-full bg-[#111b21] text-slate-100 flex items-center justify-center">
         <div className="text-center">
-          <div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+          <LawLoader size="md" className="mx-auto mb-3 text-emerald-400" />
           <p className="text-xs text-gray-400">Loading encrypted communications...</p>
         </div>
       </div>

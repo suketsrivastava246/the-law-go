@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import LawLoader from "@/components/LawLoader";
 import {
   ArrowLeft,
   Building2,
@@ -210,7 +211,7 @@ export default function PaymentPage() {
   if (!loaded) {
     return (
       <div className="min-h-screen bg-ivory flex items-center justify-center p-8">
-        <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+        <LawLoader size="md" />
       </div>
     );
   }
