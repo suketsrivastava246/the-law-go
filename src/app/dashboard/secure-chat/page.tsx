@@ -482,32 +482,37 @@ export default function BookedAllotmentSecureChat() {
     });
   };
 
-  const attachStreamsToElements = (forceRemoteRebind = false) => {
+  const attachStreamsToElements = (_forceRemoteRebind = false) => {
     if (localVideoRef.current && localStreamRef.current) {
       if (localVideoRef.current.srcObject !== localStreamRef.current) {
         localVideoRef.current.srcObject = localStreamRef.current;
       }
-      localVideoRef.current.play().catch(() => {});
+      if (localVideoRef.current.paused) {
+        localVideoRef.current.play().catch(() => {});
+      }
     }
     const isVideoMode = activeCallRef.current?.mode === "video" && !callMinimized;
     if (remoteVideoRef.current && remoteStreamRef.current && isVideoMode) {
-      if (forceRemoteRebind || !remoteVideoRef.current.srcObject) {
-        remoteVideoRef.current.srcObject = new MediaStream(remoteStreamRef.current.getTracks());
+      if (remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
+        remoteVideoRef.current.srcObject = remoteStreamRef.current;
       }
-      // Keep video element muted so browser autoplay never blocks video; audio plays via remoteAudioRef
       remoteVideoRef.current.muted = true;
-      remoteVideoRef.current.play().catch(() => {});
+      if (remoteVideoRef.current.paused) {
+        remoteVideoRef.current.play().catch(() => {});
+      }
     }
     if (remoteAudioRef.current && remoteStreamRef.current) {
-      if (forceRemoteRebind || remoteAudioRef.current.srcObject !== remoteStreamRef.current) {
+      if (remoteAudioRef.current.srcObject !== remoteStreamRef.current) {
         remoteAudioRef.current.srcObject = remoteStreamRef.current;
       }
       remoteAudioRef.current.muted = false;
       remoteAudioRef.current.volume = 1;
-      remoteAudioRef.current
-        .play()
-        .then(() => setAudioBlocked(false))
-        .catch(() => setAudioBlocked(true));
+      if (remoteAudioRef.current.paused) {
+        remoteAudioRef.current
+          .play()
+          .then(() => setAudioBlocked(false))
+          .catch(() => setAudioBlocked(true));
+      }
     }
   };
 
