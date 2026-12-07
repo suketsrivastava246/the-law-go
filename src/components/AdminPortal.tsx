@@ -2591,7 +2591,7 @@ export default function AdminPortal() {
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">Category</label>
                   <select value={editingResource.category} onChange={(e) => setEditingResource({ ...editingResource, category: e.target.value })} className="w-full p-2.5 border border-gray-300 rounded-lg">
-                    <option>Constitution</option><option>Corporate Law</option><option>Criminal Law</option><option>Family Law</option><option>Cyber Crime</option><option>Taxation</option>
+                    <option>Constitution</option><option>Corporate Law</option><option>Criminal Law</option><option>Family Law</option><option>Cyber Crime</option><option>Taxation</option><option>Other</option>
                   </select>
                 </div>
                 <div>

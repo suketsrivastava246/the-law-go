@@ -21,6 +21,7 @@ const CATEGORIES = [
   { name: "Banking & Finance", icon: Landmark },
   { name: "Property Law", icon: FileText },
   { name: "Citizen Rights", icon: Shield },
+  { name: "Other", icon: FileText },
 ];
 
 export default function ResourcesPage() {
