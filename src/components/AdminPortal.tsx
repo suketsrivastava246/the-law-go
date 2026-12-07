@@ -2603,14 +2603,55 @@ export default function AdminPortal() {
                 <label className="block text-xs font-bold text-gray-700 mb-1">Summary Overview</label>
                 <textarea rows={2} required value={editingResource.summary} onChange={(e) => setEditingResource({ ...editingResource, summary: e.target.value })} className="w-full p-2.5 border border-gray-300 rounded-lg" />
               </div>
-              <div className="grid grid-cols-3 gap-3 bg-gray-50 p-3 rounded-lg border border-gray-200">
-                <div className="col-span-2">
-                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Attached PDF File URL (e.g. /legal-docs/file.pdf)</label>
-                  <input type="text" placeholder="/legal-docs/document.pdf" value={editingResource.pdf_url || ""} onChange={(e) => setEditingResource({ ...editingResource, pdf_url: e.target.value })} className="w-full p-2 border border-gray-300 rounded text-xs bg-white" />
+              <div className="bg-gray-50 p-3 rounded-lg border border-gray-200 space-y-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                    Upload Document from Device (PDF, DOCX, TXT, Image — Max 5MB)
+                  </label>
+                  <input
+                    type="file"
+                    accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      if (file.size > 5 * 1024 * 1024) {
+                        alert("File exceeds 5MB limit. Please choose a smaller document.");
+                        e.target.value = "";
+                        return;
+                      }
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        setEditingResource((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                pdf_url: String(reader.result || ""),
+                                file_name: file.name,
+                              }
+                            : prev
+                        );
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                    className="w-full text-xs text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary file:text-white hover:file:bg-primary/90 cursor-pointer"
+                  />
+                  {editingResource.file_name && (
+                    <p className="text-[11px] text-emerald-700 font-semibold mt-1">
+                      Attached: {editingResource.file_name}
+                    </p>
+                  )}
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Page Count</label>
-                  <input type="number" placeholder="e.g. 137" value={editingResource.page_count || ""} onChange={(e) => setEditingResource({ ...editingResource, page_count: e.target.value ? Number(e.target.value) : undefined })} className="w-full p-2 border border-gray-300 rounded text-xs bg-white" />
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                    Or Paste PDF / Document URL (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="/legal-docs/document.pdf"
+                    value={editingResource.pdf_url?.startsWith("data:") ? "" : editingResource.pdf_url || ""}
+                    onChange={(e) => setEditingResource({ ...editingResource, pdf_url: e.target.value })}
+                    className="w-full p-2 border border-gray-300 rounded text-xs bg-white"
+                  />
                 </div>
               </div>
               <div>
