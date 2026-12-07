@@ -1087,7 +1087,7 @@ export default function AdminPortal() {
               },
               {
                 key: "profiles",
-                label: "WhatsApp & Settings",
+                label: "Website Settings",
                 icon: <Globe className="h-4 w-4" />
               },
               {
