@@ -478,6 +478,13 @@ export default function BookedAllotmentSecureChat() {
     : 0;
   const currentExpired = currentAllotment ? isAllotmentExpired(currentAllotment, nowMs) : false;
   const currentLocked = currentBeforeStart || currentExpired;
+  const rawConsultType = (currentAllotment?.consultationType || "").toLowerCase();
+  const isVideoOnly = rawConsultType.includes("video");
+  const isVoiceOnly = rawConsultType.includes("voice") || rawConsultType.includes("audio");
+  const isChatOnly = rawConsultType.includes("chat") && !isVideoOnly && !isVoiceOnly;
+  const allowVideoCall = !currentLocked && !isVoiceOnly && !isChatOnly;
+  const allowVoiceCall = !currentLocked && !isVideoOnly && !isChatOnly;
+  const allowChatMessaging = !currentLocked && !isVideoOnly && !isVoiceOnly;
   const currentRemainingSeconds = currentAllotment
     ? computeRemainingSeconds(currentAllotment, nowMs)
     : 0;
@@ -1602,7 +1609,7 @@ export default function BookedAllotmentSecureChat() {
   };
 
   useEffect(() => {
-    if (!pendingAttachment || currentLocked || (activeCall && !callMinimized)) return;
+    if (!pendingAttachment || !allowChatMessaging || (activeCall && !callMinimized)) return;
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === "Enter" && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey) {
         const activeTag = document.activeElement?.tagName?.toLowerCase();
@@ -2048,20 +2055,22 @@ export default function BookedAllotmentSecureChat() {
 
                 <button 
                   type="button"
-                  disabled={currentLocked}
+                  disabled={!allowVoiceCall}
                   onClick={() => handleStartCall("voice")}
                   className={`p-2.5 rounded-full transition ${
-                    currentLocked
+                    !allowVoiceCall
                       ? "text-gray-600 cursor-not-allowed opacity-40"
                       : activeCall?.mode === "voice" && activeCall.key === currentAllotment.id
                       ? "bg-emerald-600 text-slate-950"
                       : "text-gray-300 hover:text-white hover:bg-[#2a3942]"
                   }`}
                   title={
-                    currentExpired
-                      ? "Paid consultation time is over"
-                      : currentBeforeStart
-                      ? `Opens at ${currentAllotment.date} ${currentAllotment.timeSlot}`
+                    !allowVoiceCall
+                      ? isVideoOnly || isChatOnly
+                        ? `Voice Call disabled (booked: ${currentAllotment.consultationType})`
+                        : currentExpired
+                        ? "Paid consultation time is over"
+                        : `Opens at ${currentAllotment.date} ${currentAllotment.timeSlot}`
                       : "Encrypted Voice Call"
                   }
                 >
@@ -2070,20 +2079,22 @@ export default function BookedAllotmentSecureChat() {
 
                 <button 
                   type="button"
-                  disabled={currentLocked}
+                  disabled={!allowVideoCall}
                   onClick={() => handleStartCall("video")}
                   className={`p-2.5 rounded-full transition ${
-                    currentLocked
+                    !allowVideoCall
                       ? "text-gray-600 cursor-not-allowed opacity-40"
                       : activeCall?.mode === "video" && activeCall.key === currentAllotment.id
                       ? "bg-emerald-600 text-slate-950"
                       : "text-gray-300 hover:text-white hover:bg-[#2a3942]"
                   }`}
                   title={
-                    currentExpired
-                      ? "Paid consultation time is over"
-                      : currentBeforeStart
-                      ? `Opens at ${currentAllotment.date} ${currentAllotment.timeSlot}`
+                    !allowVideoCall
+                      ? isVoiceOnly || isChatOnly
+                        ? `Video Call disabled (booked: ${currentAllotment.consultationType})`
+                        : currentExpired
+                        ? "Paid consultation time is over"
+                        : `Opens at ${currentAllotment.date} ${currentAllotment.timeSlot}`
                       : "Encrypted Video Call"
                   }
                 >
@@ -2656,14 +2667,16 @@ export default function BookedAllotmentSecureChat() {
               <form onSubmit={handleSendMessage} className="flex items-center gap-2 max-w-5xl mx-auto">
                 <button 
                   type="button" 
-                  disabled={currentLocked}
+                  disabled={!allowChatMessaging}
                   onClick={() => fileInputRef.current?.click()}
                   className="p-2.5 text-gray-400 hover:text-emerald-400 hover:bg-[#2a3942] rounded-full transition disabled:opacity-40 disabled:cursor-not-allowed"
                   title={
-                    currentBeforeStart
-                      ? `Opens at ${currentAllotment.date} ${currentAllotment.timeSlot}`
-                      : currentExpired
-                      ? "Chat disabled — paid time expired"
+                    !allowChatMessaging
+                      ? isVideoOnly || isVoiceOnly
+                        ? `Chat disabled (booked: ${currentAllotment.consultationType})`
+                        : currentBeforeStart
+                        ? `Opens at ${currentAllotment.date} ${currentAllotment.timeSlot}`
+                        : "Chat disabled — paid time expired"
                       : "Share Case Document (PDF, Image, DOCX)"
                   }
                 >
@@ -2674,10 +2687,12 @@ export default function BookedAllotmentSecureChat() {
                   ref={messageInputRef}
                   type="text" 
                   value={inputText}
-                  disabled={currentLocked}
+                  disabled={!allowChatMessaging}
                   onChange={(e) => setInputText(e.target.value)}
                   placeholder={
-                    currentBeforeStart
+                    isVideoOnly || isVoiceOnly
+                      ? `Chat disabled — booked mode is ${currentAllotment.consultationType}`
+                      : currentBeforeStart
                       ? `Consultation opens on ${currentAllotment.date} at ${currentAllotment.timeSlot}`
                       : currentExpired
                       ? "Chat disabled — paid consultation time is over"
@@ -2690,7 +2705,7 @@ export default function BookedAllotmentSecureChat() {
 
                 <button 
                   type="submit" 
-                  disabled={currentLocked || (!inputText.trim() && !pendingAttachment) || sending}
+                  disabled={!allowChatMessaging || (!inputText.trim() && !pendingAttachment) || sending}
                   className="p-2.5 bg-emerald-600 text-slate-950 font-bold rounded-full hover:bg-emerald-500 transition-colors disabled:opacity-40 disabled:hover:bg-emerald-600 disabled:cursor-not-allowed shadow-sm"
                   title={
                     currentBeforeStart
@@ -2756,14 +2771,15 @@ export default function BookedAllotmentSecureChat() {
             </div>
 
             {/* Quick Actions */}
-            {!currentLocked ? (
+            {!currentLocked && !isChatOnly ? (
               <div className="space-y-2">
                 <button 
                   type="button"
-                  onClick={() => handleStartCall("video")}
+                  onClick={() => handleStartCall(isVoiceOnly ? "voice" : "video")}
                   className="w-full bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold p-3 rounded-xl text-xs flex items-center justify-center gap-2 transition shadow-sm"
                 >
-                  <Video className="h-4 w-4" /> Start Consultation Call ({formatCountdown(currentRemainingSeconds)})
+                  {isVoiceOnly ? <Phone className="h-4 w-4" /> : <Video className="h-4 w-4" />}
+                  Start {isVoiceOnly ? "Voice" : "Video"} Call ({formatCountdown(currentRemainingSeconds)})
                 </button>
                 <button
                   type="button"
